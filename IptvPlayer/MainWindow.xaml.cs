@@ -119,8 +119,19 @@ public partial class MainWindow : Window
                     (c.Group == settings.ChannelGroup || string.IsNullOrEmpty(settings.ChannelGroup)));
                 if (lastChannel is not null) PlayChannel(lastChannel);
             }
-            if (!closed && !epgChosenDuringRestore && !string.IsNullOrEmpty(settings.EpgPath) && !await LoadEpg(settings.EpgPath))
-                errors.Add("EPG недоступен. Нажмите «Обновить EPG» или выберите файл через «Открыть EPG…».");
+            if (!closed && !epgChosenDuringRestore && !string.IsNullOrEmpty(settings.EpgPath))
+            {
+                var source = settings.EpgPath;
+                var remote = RemoteSource.IsUrl(source);
+                var cachedPath = remote ? RemoteSource.CachePath(source, ".xml.gz") : source;
+                if (File.Exists(cachedPath))
+                {
+                    if (!await LoadEpg(source, useCacheOnly: true))
+                        errors.Add("Сохранённый EPG не прочитан.");
+                }
+                else if (!remote)
+                    errors.Add("Файл EPG не найден.");
+            }
             if (!closed) await LoadIsraelEpg();
             if (!closed) await LoadRegionalEpg();
             if (!closed) await LoadBcuEpg();
@@ -255,7 +266,7 @@ public partial class MainWindow : Window
         catch { return false; }
     }
 
-    private async Task<bool> LoadEpg(string path)
+    private async Task<bool> LoadEpg(string path, bool useCacheOnly = false)
     {
         var version = ++epgLoadVersion;
         try
@@ -264,8 +275,12 @@ public partial class MainWindow : Window
             if (RemoteSource.IsUrl(path))
             {
                 var cache = RemoteSource.CachePath(path, ".xml.gz");
-                try { loaded = (await EpgUpdater.UpdateAsync(cache, cancellation: lifetime.Token, sourceUrl: path)).Guide; }
-                catch when (!lifetime.IsCancellationRequested && File.Exists(cache)) { loaded = await Task.Run(() => Epg.Read(cache)); }
+                if (useCacheOnly) loaded = await Task.Run(() => Epg.Read(cache), lifetime.Token);
+                else
+                {
+                    try { loaded = (await EpgUpdater.UpdateAsync(cache, cancellation: lifetime.Token, sourceUrl: path)).Guide; }
+                    catch when (!lifetime.IsCancellationRequested && File.Exists(cache)) { loaded = await Task.Run(() => Epg.Read(cache)); }
+                }
             }
             else loaded = await Task.Run(() => Epg.Read(path));
             if (closed || version != epgLoadVersion) return false;
@@ -712,7 +727,7 @@ public partial class MainWindow : Window
             var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(installer)
             {
                 UseShellExecute = true,
-                Arguments = $"/DIR=\"{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}\" /CLOSEAPPLICATIONS"
+                Arguments = $"/DIR=\"{AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)}\" /CLOSEAPPLICATIONS /UPDATE"
             });
             if (process is null) throw new InvalidOperationException();
             Application.Current.Shutdown();
