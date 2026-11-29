@@ -313,8 +313,10 @@ public sealed class Epg
         programmes.TryGetValue(id, out var list)
             ? list.Where(p => p.Start.ToLocalTime().Date == date.Date && channel.CanReplay(p, now)) : [];
 
-    public IEnumerable<Programme> Upcoming(string id) => programmes.TryGetValue(id, out var list)
-        ? list.Where(p => p.Stop > DateTimeOffset.UtcNow).Take(30) : [];
+    public IReadOnlyList<Programme> Schedule(string id) => programmes.TryGetValue(id, out var list) ? list : [];
+
+    public IEnumerable<Programme> Upcoming(string id) =>
+        Schedule(id).Where(p => p.Stop > DateTimeOffset.UtcNow).Take(30);
 
     public static bool IsPlaceholderTitle(string? title) =>
         string.Equals(title?.Trim(), "No Data", StringComparison.OrdinalIgnoreCase) ||

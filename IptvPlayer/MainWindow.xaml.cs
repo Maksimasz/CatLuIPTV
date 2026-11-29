@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private LibVLC? vlc;
     private MediaPlayer? player;
     private List<Channel> channels = [];
+    private readonly Dictionary<SavedPlaylist, Task<PlaylistData?>> searchPlaylists = [];
     private Epg? epg;
     private Epg? playlistEpg;
     private string? playlistEpgUrl;
@@ -49,6 +50,7 @@ public partial class MainWindow : Window
     private bool updatingEpg;
     private CancellationTokenSource? epgUpdateCancellation;
     private Channel? playingChannel;
+    private IReadOnlyList<Programme>? detachedPlaybackSchedule;
     private StreamRecording? streamRecording;
     private string recordingChannelName = "";
     private long lastRecordingBytes;
@@ -310,17 +312,24 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<bool> LoadPlaylist(string path, PlaylistData? prepared = null)
+    private async Task<bool> LoadPlaylist(string path, PlaylistData? prepared = null, Channel? selectedChannel = null,
+        bool keepSearch = false)
     {
         var version = ++playlistLoadVersion;
         try
         {
             var loaded = prepared ?? await RemoteSource.ReadPlaylist(path, lifetime.Token);
             if (closed || version != playlistLoadVersion || loaded.Channels.Count == 0) return false;
+            PreservePlaybackSchedule();
             playlistEpgUpdate?.Cancel();
-            playlistEpg = null;
+            if (!string.Equals(playlistEpgUrl, loaded.EpgUrl, StringComparison.Ordinal)) playlistEpg = null;
             playlistEpgUrl = loaded.EpgUrl;
             channels = loaded.Channels;
+            if (settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) is { } active)
+            {
+                PrepareSearchChannels(active, loaded);
+                searchPlaylists[active] = Task.FromResult<PlaylistData?>(loaded);
+            }
             if (playlistEpgUrl is null && settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) is { } saved)
             {
                 saved.CheckingEpg = false;
@@ -333,7 +342,7 @@ public partial class MainWindow : Window
             {
                 foreach (var channel in channels)
                     channel.IsFavorite = settings.Favorites.Contains(new FavoriteChannel(channel.Name, channel.Group));
-                Search.Clear();
+                if (!keepSearch) Search.Clear();
                 var groups = new List<GroupChoice> { new(null, "Все группы") };
                 groups.AddRange(channels.Select(c => c.Group).Distinct(StringComparer.OrdinalIgnoreCase)
                     .Select(g => new GroupChoice(g, g.Length == 0 ? "Без группы" : g)));
@@ -346,7 +355,7 @@ public partial class MainWindow : Window
             settings.SelectedGroup = (Groups.SelectedItem as GroupChoice)?.Value;
             FilterChannels();
             // Старые настройки хранили пустую группу до добавления поддержки EXTGRP.
-            Channels.SelectedItem = Channels.Items.Cast<Channel>().FirstOrDefault(c => c.Name == settings.ChannelName &&
+            Channels.SelectedItem = selectedChannel ?? Channels.Items.Cast<Channel>().FirstOrDefault(c => channels.Contains(c) && c.Name == settings.ChannelName &&
                 (c.Group == settings.ChannelGroup || string.IsNullOrEmpty(settings.ChannelGroup)));
             if (Channels.SelectedItem is not null) Channels.ScrollIntoView(Channels.SelectedItem);
             else ChannelsColumn.Width = new GridLength(250);
@@ -403,19 +412,24 @@ public partial class MainWindow : Window
         finally { rebuildingPlaylists = false; }
     }
 
-    private void ClearPlaylistChannels()
+    private void PreservePlaybackSchedule()
     {
+        if (playingChannel is { } channel)
+            detachedPlaybackSchedule ??= epg?.Match(channel) is { } id ? epg.Schedule(id) : [];
+    }
+
+    private void ClearPlaylistChannels(bool keepSearch = false)
+    {
+        PreservePlaybackSchedule();
         ++playlistLoadVersion;
         playlistEpgUpdate?.Cancel();
         playlistEpgUrl = null;
         playlistEpg = null;
         epg?.SetPlaylistGuide(null, channels);
-        player?.Stop();
-        playingChannel = null;
         settings.ChannelName = settings.ChannelGroup = settings.SelectedGroup = null;
         channels = [];
         rebuildingFilters = true;
-        try { Groups.ItemsSource = null; Search.Clear(); }
+        try { Groups.ItemsSource = null; if (!keepSearch) Search.Clear(); }
         finally { rebuildingFilters = false; }
         FilterChannels();
         UpdateGuide();
@@ -439,6 +453,43 @@ public partial class MainWindow : Window
         var dialog = PlaylistManager.Create(this, settings.Playlists, ChangePlaylist);
         dialog.Owner = this;
         dialog.ShowDialog();
+    }
+
+    private async void RefreshPlaylist_Click(object sender, RoutedEventArgs e) => await RefreshActivePlaylist();
+
+    private async Task RefreshActivePlaylist()
+    {
+        if (closed || !RefreshPlaylist.IsEnabled) return;
+        var active = settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId);
+        if (active is null)
+        {
+            Status.Text = "Выберите плейлист для обновления.";
+            return;
+        }
+        var version = playlistLoadVersion;
+        RefreshPlaylist.IsEnabled = false;
+        Status.Text = $"Обновление плейлиста «{active.Name}»…";
+        try
+        {
+            var loaded = await RemoteSource.ReadPlaylist(active.Source, lifetime.Token, allowCachedFallback: false);
+            if (closed || version != playlistLoadVersion) return;
+            var selected = Channels.SelectedItem as Channel;
+            var replacement = selected is null ? null : loaded.Channels.FirstOrDefault(c =>
+                c.Stream == selected.Stream && c.Name == selected.Name && c.Group == selected.Group);
+            if (!await LoadPlaylist(active.Source, loaded, replacement, keepSearch: true))
+                throw new InvalidDataException();
+            SaveSettings();
+            Status.Text = $"Плейлист «{active.Name}» обновлён. Каналов: {channels.Count}.";
+        }
+        catch
+        {
+            if (!closed && settings.ActivePlaylistId == active.Id)
+                Status.Text = "Не удалось обновить плейлист. Сохранённый список каналов доступен.";
+        }
+        finally
+        {
+            if (!closed) RefreshPlaylist.IsEnabled = true;
+        }
     }
 
     private async Task<bool> ChangePlaylist(SavedPlaylist? previous, SavedPlaylist? replacement)
@@ -466,7 +517,11 @@ public partial class MainWindow : Window
             if (prepared.Channels.Count == 0 || closed) return false;
         }
         var wasActive = previous?.Id == settings.ActivePlaylistId;
-        if (previous is not null) settings.Playlists.Remove(previous);
+        if (previous is not null)
+        {
+            settings.Playlists.Remove(previous);
+            searchPlaylists.Remove(previous);
+        }
         if (replacement is not null) settings.Playlists.Add(replacement);
         if (replacement is not null || wasActive)
         {
@@ -595,7 +650,48 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Search_Changed(object sender, TextChangedEventArgs e) { if (Channels is not null && !rebuildingFilters) FilterChannels(); }
+    private void Search_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (Channels is null || rebuildingFilters) return;
+        if (Search.Text.Trim().Length == 0)
+        {
+            foreach (var entry in searchPlaylists.Where(p => p.Value.IsCompletedSuccessfully && p.Value.Result is null).ToArray())
+                searchPlaylists.Remove(entry.Key);
+        }
+        else
+        {
+            foreach (var playlist in settings.Playlists)
+                if (!searchPlaylists.ContainsKey(playlist))
+                    searchPlaylists[playlist] = ReadSearchPlaylist(playlist);
+        }
+        FilterChannels();
+    }
+
+    private void PrepareSearchChannels(SavedPlaylist playlist, PlaylistData data)
+    {
+        foreach (var channel in data.Channels)
+        {
+            channel.PlaylistName = playlist.Name;
+            channel.IsFavorite = settings.Favorites.Contains(new FavoriteChannel(channel.Name, channel.Group));
+        }
+    }
+
+    private async Task<PlaylistData?> ReadSearchPlaylist(SavedPlaylist playlist)
+    {
+        PlaylistData? data = null;
+        try
+        {
+            data = await RemoteSource.ReadPlaylist(playlist.Source, lifetime.Token);
+            PrepareSearchChannels(playlist, data);
+        }
+        catch { }
+        if (!closed)
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (!closed && !string.IsNullOrWhiteSpace(Search.Text)) FilterChannels();
+            });
+        return data;
+    }
     private void Filters_Changed(object sender, RoutedEventArgs e)
     {
         if (Channels is null || rebuildingFilters) return;
@@ -614,11 +710,26 @@ public partial class MainWindow : Window
     private void FilterChannels()
     {
         var selected = Channels.SelectedItem as Channel;
-        var visible = Playlist.Filter(channels, Search.Text, (Groups.SelectedItem as GroupChoice)?.Value, FavoritesOnly.IsChecked == true);
+        var query = Search.Text.Trim();
+        var searching = query.Length > 0;
+        var candidates = searching
+            ? settings.Playlists.SelectMany(p => searchPlaylists.TryGetValue(p, out var task) && task.IsCompletedSuccessfully
+                ? task.Result?.Channels ?? [] : []).ToList()
+            : channels;
+        var visible = Playlist.Filter(candidates, query, searching ? null : (Groups.SelectedItem as GroupChoice)?.Value,
+            !searching && FavoritesOnly.IsChecked == true);
+        Groups.IsEnabled = !searching && FavoritesOnly.IsChecked != true;
+        FavoritesOnly.IsEnabled = !searching;
         Channels.ItemsSource = visible;
         if (selected is not null && visible.Contains(selected)) Channels.SelectedItem = selected;
-        ChannelCount.Text = $"Показано: {visible.Count} из {channels.Count}";
-        ChannelsEmpty.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var pending = searching && searchPlaylists.Values.Any(task => !task.IsCompleted);
+        var unavailable = searching ? settings.Playlists.Count(p => searchPlaylists.TryGetValue(p, out var task) &&
+            task.IsCompletedSuccessfully && task.Result is null) : 0;
+        ChannelCount.Text = searching ? $"Найдено: {visible.Count}" +
+            (pending ? " · Загружаем плейлисты…" : unavailable > 0 ? $" · Недоступно плейлистов: {unavailable}" : "")
+            : $"Показано: {visible.Count} из {channels.Count}";
+        ChannelsEmpty.Text = searching ? "Каналы не найдены во всех доступных плейлистах." : "Каналы не найдены. Измените группу или фильтры.";
+        ChannelsEmpty.Visibility = visible.Count == 0 && !pending ? Visibility.Visible : Visibility.Collapsed;
     }
     private void Favorite_Click(object sender, RoutedEventArgs e)
     {
@@ -626,7 +737,10 @@ public partial class MainWindow : Window
         var key = new FavoriteChannel(channel.Name, channel.Group);
         bool favorite = !channel.IsFavorite;
         if (favorite) settings.Favorites.Add(key); else settings.Favorites.Remove(key);
-        foreach (var item in channels.Where(c => c.Name == channel.Name && c.Group == channel.Group)) item.IsFavorite = favorite;
+        var loaded = searchPlaylists.Values.Where(task => task.IsCompletedSuccessfully)
+            .SelectMany(task => task.Result?.Channels ?? []);
+        foreach (var item in channels.Concat(loaded).Where(c => c.Name == channel.Name && c.Group == channel.Group))
+            item.IsFavorite = favorite;
         FilterChannels();
         SaveSettings();
         e.Handled = true;
@@ -641,8 +755,23 @@ public partial class MainWindow : Window
         }
         Play_Click(sender, e);
     }
-    private void Channel_Changed(object sender, SelectionChangedEventArgs e)
+    private async void Channel_Changed(object sender, SelectionChangedEventArgs e)
     {
+        if (!string.IsNullOrWhiteSpace(Search.Text) && Channels.SelectedItem is Channel selected && !channels.Contains(selected))
+        {
+            var owner = settings.Playlists.FirstOrDefault(p => searchPlaylists.TryGetValue(p, out var task) &&
+                task.IsCompletedSuccessfully && task.Result?.Channels.Contains(selected) == true);
+            if (owner is not null && owner.Id != settings.ActivePlaylistId)
+            {
+                var playlist = searchPlaylists[owner].Result!;
+                settings.ActivePlaylistId = owner.Id;
+                ClearPlaylistChannels(keepSearch: true);
+                RefreshPlaylistSelector();
+                await LoadPlaylist(owner.Source, playlist, selected, keepSearch: true);
+                SaveSettings();
+                return;
+            }
+        }
         UpdateGuide();
     }
     private void UpdateGuide()
@@ -704,8 +833,8 @@ public partial class MainWindow : Window
             ProgrammeProgress.Value = Math.Clamp((archiveOffsetSeconds + Math.Max(0, player?.Time ?? 0) / 1000d) / (recording.Stop - recording.Start).TotalSeconds * 100, 0, 100);
             return;
         }
-        var id = channel is null ? null : epg?.Match(channel);
-        var programmes = id is null ? [] : epg!.Upcoming(id).ToList();
+        var id = detachedPlaybackSchedule is null && channel is not null ? epg?.Match(channel) : null;
+        var programmes = detachedPlaybackSchedule ?? (id is null ? [] : epg!.Schedule(id));
         var current = programmes.FirstOrDefault(p => p.IsCurrent);
         var next = programmes.FirstOrDefault(p => p.Start > DateTimeOffset.UtcNow);
         NowTitle.Text = current?.Title ?? (channel is null ? "Откройте список каналов" : "Нет текущей программы");
@@ -1028,10 +1157,14 @@ public partial class MainWindow : Window
                 archiveOffsetSeconds = offsetSeconds;
                 if (recording is null) archiveProgressTimer.Stop(); else archiveProgressTimer.Start();
                 if (recording is null) SetArchiveMode(false);
+                if (channels.Contains(channel)) detachedPlaybackSchedule = null;
                 playingChannel = channel;
-                settings.ChannelName = channel.Name;
-                settings.ChannelGroup = channel.Group;
-                SaveSettings();
+                if (detachedPlaybackSchedule is null)
+                {
+                    settings.ChannelName = channel.Name;
+                    settings.ChannelGroup = channel.Group;
+                    SaveSettings();
+                }
                 PlaybackState.Text = "Подключение…";
                 Status.Text = $"Воспроизведение: {channel.Name}";
                 UpdateGuide();
@@ -1042,11 +1175,6 @@ public partial class MainWindow : Window
     }
     private void ArchiveToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (archiveMode && archiveProgramme is not null)
-        {
-            Live_Click(sender, e);
-            return;
-        }
         SetArchiveMode(!archiveMode);
         UpdateGuide();
     }

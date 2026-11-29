@@ -17,9 +17,14 @@ if (archived.CanReplay(recording with { Start = archiveNow.AddDays(-4) }, archiv
 var flussonic = Playlist.Parse(new[] { "#EXTM3U", "#EXTINF:-1 catchup=\"fs\" catchup-days=\"6\",Replay", "https://example.invalid/group/channel/index.m3u8?token=synthetic" }).Single();
 if (!flussonic.HasArchive || flussonic.ArchiveDays != 6) throw new Exception("Flussonic archive metadata");
 var flussonicReplay = flussonic.ArchiveStream(recording, archiveNow);
-var delay = archiveNow.ToUnixTimeSeconds() - recording.Start.ToUnixTimeSeconds();
-if (flussonicReplay.AbsolutePath != $"/group/channel/timeshift_rel-{delay}.m3u8" || flussonicReplay.Query != "?token=synthetic")
+var duration = recording.Stop.ToUnixTimeSeconds() - recording.Start.ToUnixTimeSeconds();
+if (flussonicReplay.AbsolutePath != $"/group/channel/archive-{recording.Start.ToUnixTimeSeconds()}-{duration}.m3u8" ||
+    flussonicReplay.Query != "?token=synthetic")
     throw new Exception("Flussonic archive URL");
+var flussonicSeek = recording with { Start = recording.Start.AddSeconds(30) };
+if (flussonic.ArchiveStream(flussonicSeek, archiveNow.AddSeconds(10)).AbsolutePath !=
+    $"/group/channel/archive-{flussonicSeek.Start.ToUnixTimeSeconds()}-{duration - 30}.m3u8")
+    throw new Exception("Flussonic archive seek preserves programme end");
 using (var archiveXml = new MemoryStream(Encoding.UTF8.GetBytes($"<tv><programme channel='replay' start='{recording.Start:yyyyMMddHHmmss} +0000' stop='{recording.Stop:yyyyMMddHHmmss} +0000'><title>Replay</title></programme></tv>")))
 {
     var archiveGuide = Epg.Parse(archiveXml);

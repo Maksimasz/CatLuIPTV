@@ -33,6 +33,10 @@ internal static class SourceChecks
             handler.Body = Encoding.UTF8.GetBytes("<html>Invalid playlist</html>");
             var cached = await RemoteSource.ReadPlaylist(url, default, transport);
             Check(cached.Channels.Count == 1 && cached.EpgUrl == epgUrl);
+            bool refreshFailed = false;
+            try { await RemoteSource.ReadPlaylist(url, default, transport, allowCachedFallback: false); }
+            catch (InvalidDataException) { refreshFailed = true; }
+            Check(refreshFailed && Playlist.ReadDocument(playlistCache).Channels.Single().Name == "Test");
             var now = DateTime.UtcNow;
             var xml = $"<tv><channel id='test'><display-name>Test</display-name></channel><programme channel='test' start='{now:yyyyMMddHHmmss} +0000' stop='{now.AddHours(1):yyyyMMddHHmmss} +0000'><title>Test show</title></programme></tv>";
             foreach (var compressed in new[] { false, true })

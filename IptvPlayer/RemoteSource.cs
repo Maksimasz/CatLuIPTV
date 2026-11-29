@@ -39,7 +39,8 @@ public static class RemoteSource
     public static string CachePath(string url, string extension) => Path.Combine(AppPaths.ResourcesDirectory,
         "remote-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url))) + extension);
 
-    public static async Task<PlaylistData> ReadPlaylist(string source, CancellationToken cancellation, HttpClient? transport = null)
+    public static async Task<PlaylistData> ReadPlaylist(string source, CancellationToken cancellation, HttpClient? transport = null,
+        bool allowCachedFallback = true)
     {
         if (!IsUrl(source)) return await Task.Run(() => Playlist.ReadDocument(source), cancellation);
         var cache = CachePath(source, ".m3u8");
@@ -64,7 +65,7 @@ public static class RemoteSource
             var playlist = Playlist.ParseDocument(text.Split('\n'));
             if (playlist.Channels.Count == 0) throw new InvalidDataException("Источник не содержит каналов M3U. Возможно, сервер вернул страницу сайта или входа.");
             Directory.CreateDirectory(AppPaths.ResourcesDirectory);
-            var temporary = cache + ".tmp";
+            var temporary = cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 await File.WriteAllTextAsync(temporary, text, cancellation);
@@ -73,7 +74,7 @@ public static class RemoteSource
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
             return playlist;
         }
-        catch when (!cancellation.IsCancellationRequested && File.Exists(cache)) { return Playlist.ReadDocument(cache); }
+        catch when (allowCachedFallback && !cancellation.IsCancellationRequested && File.Exists(cache)) { return Playlist.ReadDocument(cache); }
     }
 
     public static string? Prompt(Window owner, string title)

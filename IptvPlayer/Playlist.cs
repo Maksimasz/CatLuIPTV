@@ -23,12 +23,18 @@ public sealed class Channel : INotifyPropertyChanged
         {
             var slash = Stream.AbsolutePath.LastIndexOf('/');
             var file = Stream.AbsolutePath[(slash + 1)..];
-            var archiveFile = $"timeshift_abs-{programme.Start.ToUnixTimeSeconds()}.ts";
-            if (file.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+            var start = programme.Start.ToUnixTimeSeconds();
+            var archiveFile = $"timeshift_abs-{start}.ts";
+            if (file.Equals("index.m3u8", StringComparison.OrdinalIgnoreCase))
             {
-                var prefix = file.Equals("index.m3u8", StringComparison.OrdinalIgnoreCase) ? "" : file[..^5] + "-";
-                var offset = Math.Max(1, now.ToUnixTimeSeconds() - programme.Start.ToUnixTimeSeconds());
-                archiveFile = $"{prefix}timeshift_rel-{offset}.m3u8";
+                // A bounded HLS playlist starts at the selected programme instead of playing near the timeshift live edge.
+                var duration = Math.Max(1, programme.Stop.ToUnixTimeSeconds() - start);
+                archiveFile = $"archive-{start}-{duration}.m3u8";
+            }
+            else if (file.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                var offset = Math.Max(1, now.ToUnixTimeSeconds() - start);
+                archiveFile = $"{file[..^5]}-timeshift_rel-{offset}.m3u8";
             }
             builder.Path = Stream.AbsolutePath[..(slash + 1)] + archiveFile;
             return builder.Uri;
@@ -42,6 +48,7 @@ public sealed class Channel : INotifyPropertyChanged
     public string TvgId { get; init; } = "";
     public string TvgName { get; init; } = "";
     public string Group { get; init; } = "";
+    public string PlaylistName { get; set; } = "";
     private bool favorite;
     public bool IsFavorite
     {

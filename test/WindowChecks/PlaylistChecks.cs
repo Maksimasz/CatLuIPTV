@@ -15,6 +15,8 @@ internal static class PlaylistChecks
         var settings = (PlayerSettings)type.GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
         var restoring = type.GetField("restoring", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var method = type.GetMethod("ChangePlaylist", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var playing = type.GetField("playingChannel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var archive = type.GetField("archiveProgramme", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var files = new[] { Path.Combine(AppPaths.ResourcesDirectory, Guid.NewGuid() + ".m3u"), Path.Combine(AppPaths.ResourcesDirectory, Guid.NewGuid() + ".m3u") };
         var epgUrl = $"https://example.invalid/{Guid.NewGuid()}.xml.gz";
         var epgCache = RemoteSource.CachePath(epgUrl, ".xml.gz");
@@ -51,8 +53,8 @@ internal static class PlaylistChecks
         try
         {
             restoring.SetValue(window, true); // Keep the user's settings untouched.
-            for (int i = 0; i < files.Length; i++) File.WriteAllText(files[i], $"#EXTM3U\n#EXTINF:-1,List{i}\nhttps://example.invalid/{i}\n");
-            File.WriteAllText(files[1], $"#EXTM3U url-tvg=\"{epgUrl}\"\n#EXTINF:-1 tvg-id=\"provider\",List1\nhttps://example.invalid/1\n");
+            File.WriteAllText(files[0], "#EXTM3U\n#EXTINF:-1,List\nhttps://example.invalid/0\n");
+            File.WriteAllText(files[1], $"#EXTM3U url-tvg=\"{epgUrl}\"\n#EXTINF:-1 tvg-id=\"provider\",List\nhttps://example.invalid/1\n");
             var now = DateTime.UtcNow;
             using (var output = File.Create(epgCache))
             using (var gzip = new System.IO.Compression.GZipStream(output, System.IO.Compression.CompressionMode.Compress))
@@ -63,16 +65,44 @@ internal static class PlaylistChecks
             var channels = (ListBox)window.FindName("Channels");
             Check(Change(null, first));
             Check(first.EpgStatus == PlaylistEpgStatus.Missing);
-            Check(channels.Items.Count == 1 && ((Channel)channels.Items[0]).Name == "List0");
+            Check(channels.Items.Count == 1 && ((Channel)channels.Items[0]).Stream.AbsolutePath == "/0");
             Check(Change(null, second));
             Check(second.EpgStatus == PlaylistEpgStatus.Cached && !second.CheckingEpg);
             var guide = (Epg)type.GetField("epg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             Check(guide.Match((Channel)channels.Items[0]) == "playlist:provider");
-            Check(settings.Playlists.Count == 2 && channels.Items.Count == 1 && ((Channel)channels.Items[0]).Name == "List1");
+            Check(settings.Playlists.Count == 2 && channels.Items.Count == 1 && ((Channel)channels.Items[0]).Stream.AbsolutePath == "/1");
+            var playingChannel = (Channel)channels.Items[0];
+            playing.SetValue(window, playingChannel);
+            var search = (TextBox)window.FindName("Search");
+            search.Text = "List";
+            Check(channels.Items.Cast<Channel>().Select(c => c.PlaylistName).SequenceEqual(new[] { "First", "Second" }));
+            channels.SelectedItem = channels.Items[0];
+            Check(settings.ActivePlaylistId == first.Id && channels.Items.Count == 2 && search.Text == "List");
+            Check(ReferenceEquals(playing.GetValue(window), playingChannel));
+            channels.SelectedItem = playingChannel;
+            Check(settings.ActivePlaylistId == second.Id && channels.Items.Count == 2);
+            File.WriteAllText(files[1], $"#EXTM3U url-tvg=\"{epgUrl}\"\n#EXTINF:-1 tvg-id=\"provider\",List refreshed\nhttps://example.invalid/new\n");
+            var refresh = type.GetMethod("RefreshActivePlaylist", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var refreshFrame = new DispatcherFrame();
+            window.Dispatcher.BeginInvoke(async () =>
+            {
+                try { await (Task)refresh.Invoke(window, null)!; }
+                finally { refreshFrame.Continue = false; }
+            });
+            Dispatcher.PushFrame(refreshFrame);
+            Check(channels.Items.Cast<Channel>().Select(c => c.Stream.AbsolutePath).SequenceEqual(new[] { "/0", "/new" }));
+            Check(ReferenceEquals(playing.GetValue(window), playingChannel) && search.Text == "List");
+            search.Clear();
             var edited = new SavedPlaylist { Id = second.Id, Name = "Renamed", Source = files[0] };
             Check(Change(second, edited));
-            Check(settings.Playlists.Count == 2 && channels.Items.Count == 1 && ((Channel)channels.Items[0]).Name == "List0");
+            Check(settings.Playlists.Count == 2 && channels.Items.Count == 1 && ((Channel)channels.Items[0]).Stream.AbsolutePath == "/0");
+            Check(ReferenceEquals(playing.GetValue(window), playingChannel) &&
+                ((TextBlock)window.FindName("NowTitle")).Text == "Provider show");
+            var recording = new Programme(DateTimeOffset.UtcNow.AddHours(-2), DateTimeOffset.UtcNow.AddHours(-1), "Archive playback");
+            archive.SetValue(window, recording);
             Check(Change(edited, null) && settings.ActivePlaylistId == first.Id);
+            Check(ReferenceEquals(playing.GetValue(window), playingChannel) && ReferenceEquals(archive.GetValue(window), recording) &&
+                ((TextBlock)window.FindName("NowTitle")).Text == recording.Title);
             Check(Change(first, null) && channels.Items.Count == 0 && settings.PlaylistPath is null);
             Check(files.All(File.Exists));
             var settingsPath = files[0] + ".json";
@@ -108,6 +138,9 @@ internal static class PlaylistChecks
         finally
         {
             restoring.SetValue(window, false);
+            playing.SetValue(window, null);
+            archive.SetValue(window, null);
+            type.GetField("detachedPlaybackSchedule", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, null);
             foreach (var path in files) if (File.Exists(path)) File.Delete(path);
             if (File.Exists(epgCache)) File.Delete(epgCache);
         }
