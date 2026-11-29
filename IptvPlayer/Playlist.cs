@@ -9,6 +9,7 @@ public sealed class Channel : INotifyPropertyChanged
     public required string Name { get; init; }
     public required Uri Stream { get; init; }
     public int ArchiveDays { get; init; }
+    public bool FlussonicArchive { get; init; }
     public bool HasArchive => ArchiveDays > 0 && Stream.Scheme is "http" or "https";
 
     public bool CanReplay(Programme programme, DateTimeOffset now) => HasArchive &&
@@ -17,8 +18,22 @@ public sealed class Channel : INotifyPropertyChanged
     public Uri ArchiveStream(Programme programme, DateTimeOffset now)
     {
         if (!CanReplay(programme, now)) throw new InvalidOperationException("Передача недоступна в архиве.");
-        // tvg-rec playlists use the OTT utc/lutc archive protocol.
         var builder = new UriBuilder(Stream);
+        if (FlussonicArchive)
+        {
+            var slash = Stream.AbsolutePath.LastIndexOf('/');
+            var file = Stream.AbsolutePath[(slash + 1)..];
+            var archiveFile = $"timeshift_abs-{programme.Start.ToUnixTimeSeconds()}.ts";
+            if (file.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                var prefix = file.Equals("index.m3u8", StringComparison.OrdinalIgnoreCase) ? "" : file[..^5] + "-";
+                var offset = Math.Max(1, now.ToUnixTimeSeconds() - programme.Start.ToUnixTimeSeconds());
+                archiveFile = $"{prefix}timeshift_rel-{offset}.m3u8";
+            }
+            builder.Path = Stream.AbsolutePath[..(slash + 1)] + archiveFile;
+            return builder.Uri;
+        }
+        // tvg-rec playlists use the OTT utc/lutc archive protocol.
         var query = builder.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Where(part => !new[] { "utc", "lutc" }.Contains(part.Split('=')[0], StringComparer.OrdinalIgnoreCase));
         builder.Query = string.Join("&", query.Append($"utc={programme.Start.ToUnixTimeSeconds()}&lutc={now.ToUnixTimeSeconds()}"));
@@ -97,8 +112,10 @@ public static class Playlist
                 string Attr(string name) => Regex.Match(info[..(comma < 0 ? info.Length : comma)],
                     "(?:^|\\s)" + name + "=\"([^\"]*)\"", RegexOptions.IgnoreCase).Groups[1].Value;
                 var name = comma >= 0 ? info[(comma + 1)..].Trim() : Attr("tvg-name");
+                var flussonic = Attr("catchup").Trim().ToLowerInvariant() is "fs" or "flussonic" or "flussonic-hls" or "flussonic-ts";
+                var archiveDays = int.TryParse(Attr(flussonic ? "catchup-days" : "tvg-rec"), out var days) ? Math.Clamp(days, 0, 365) : 0;
                 result.Add(new Channel { Name = string.IsNullOrWhiteSpace(name) ? "Канал без названия" : name,
-                    Stream = uri, ArchiveDays = int.TryParse(Attr("tvg-rec"), out var days) ? Math.Clamp(days, 0, 365) : 0, TvgId = Attr("tvg-id"), TvgName = Attr("tvg-name"), Group = string.IsNullOrWhiteSpace(Attr("group-title")) ? group : Attr("group-title").Trim() });
+                    Stream = uri, ArchiveDays = archiveDays, FlussonicArchive = flussonic, TvgId = Attr("tvg-id"), TvgName = Attr("tvg-name"), Group = string.IsNullOrWhiteSpace(Attr("group-title")) ? group : Attr("group-title").Trim() });
             }
             info = null;
         }

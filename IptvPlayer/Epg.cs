@@ -72,7 +72,12 @@ public sealed class Epg
                 list.Add(new Programme(start, stop, (string?)element.Element("title") ?? "Без названия"));
             }
         }
-        foreach (var list in epg.programmes.Values) list.Sort((a, b) => a.Start.CompareTo(b.Start));
+        foreach (var list in epg.programmes.Values)
+        {
+            var seen = new HashSet<Programme>();
+            list.RemoveAll(programme => !seen.Add(programme));
+            list.Sort((a, b) => a.Start.CompareTo(b.Start));
+        }
         return epg;
     }
 

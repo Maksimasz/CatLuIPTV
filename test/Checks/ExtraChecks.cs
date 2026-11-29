@@ -12,6 +12,14 @@ public static class ExtraChecks
             return Epg.Parse(input);
         }
         static Channel Channel(string name) => new() { Name = name, Stream = new Uri("https://example.invalid/extra") };
+        var repeats = Parse("""
+        <tv>
+        <programme channel="series" start="20991020120000 +0000" stop="20991020130000 +0000"><title>Series</title></programme>
+        <programme channel="series" start="20991020140000 +0200" stop="20991020150000 +0200"><title>Series</title></programme>
+        <programme channel="series" start="20991020130000 +0000" stop="20991020140000 +0000"><title>Series</title></programme>
+        </tv>
+        """);
+        Check(repeats.Upcoming("series").Count() == 2, "Exact duplicates are removed while consecutive episodes remain");
         var channel9 = Channel("Channel 9 FHD IL");
         var israel = Parse("""
         <tv><channel id="ישראלפלוס.il"/>
