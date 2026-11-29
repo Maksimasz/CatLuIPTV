@@ -16,6 +16,14 @@ public sealed class SavedPlaylist
 
 public sealed class PlayerSettings
 {
+    public const int MaxLiveBufferSeconds = 60;
+    private int liveBufferSeconds = 5;
+    public int LiveBufferSeconds
+    {
+        get => liveBufferSeconds;
+        set => liveBufferSeconds = Math.Clamp(value, 0, MaxLiveBufferSeconds);
+    }
+
     public string? PlaylistPath { get; set; } = AppPaths.PlaylistPath;
     public List<SavedPlaylist> Playlists { get; set; } = [];
     public string? ActivePlaylistId { get; set; }

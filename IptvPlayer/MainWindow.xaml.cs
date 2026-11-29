@@ -24,6 +24,10 @@ public partial class MainWindow : Window
     private DateTimeOffset lastAppUpdateCheck = DateTimeOffset.MinValue;
     private bool checkingAppUpdate;
     private bool installingAppUpdate;
+    private Button? checkUpdateButton;
+    private Button? installUpdateButton;
+    private TextBlock? updateFeedback;
+    private string updateMessage = "";
     private bool closed;
     private bool rebuildingFilters;
     private sealed record GroupChoice(string? Value, string Label);
@@ -588,60 +592,117 @@ public partial class MainWindow : Window
     }
 
     private void SetPlaybackState(string text) => Dispatcher.BeginInvoke(() => { if (!closed) PlaybackState.Text = archiveProgramme is not null && player?.IsPlaying == true ? "Архив" : text; });
-    private async void CheckAppUpdates_Click(object sender, RoutedEventArgs e) => await CheckAppUpdates(true);
+    private void PlayerSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var buffer = new Slider
+        {
+            Maximum = PlayerSettings.MaxLiveBufferSeconds,
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true,
+            Value = settings.LiveBufferSeconds
+        };
+        System.Windows.Automation.AutomationProperties.SetName(buffer, "Буфер прямого эфира, секунды");
+        var bufferLabel = new TextBlock { Text = $"Буфер прямого эфира: {buffer.Value:0} с" };
+        buffer.ValueChanged += (_, _) => bufferLabel.Text = $"Буфер прямого эфира: {buffer.Value:0} с";
+        checkUpdateButton = new Button { Content = "Проверить обновления", Margin = new Thickness(0, 0, 8, 0) };
+        checkUpdateButton.Click += async (_, _) => await CheckAppUpdates(true);
+        installUpdateButton = new Button();
+        installUpdateButton.Click += InstallAppUpdate_Click;
+        updateFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        var updateButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        updateButtons.Children.Add(checkUpdateButton);
+        updateButtons.Children.Add(installUpdateButton);
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(bufferLabel);
+        panel.Children.Add(buffer);
+        panel.Children.Add(new TextBlock { Text = "0–60 с. Применяется при следующем открытии канала.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(updateButtons);
+        panel.Children.Add(updateFeedback);
+        var save = new Button { Content = "Сохранить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        panel.Children.Add(save);
+        var dialog = new Window
+        {
+            Title = "Настройки плеера", Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
+        };
+        save.Click += (_, _) =>
+        {
+            settings.LiveBufferSeconds = (int)buffer.Value;
+            SaveSettings();
+            dialog.Close();
+        };
+        RefreshUpdateControls();
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            checkUpdateButton = null;
+            installUpdateButton = null;
+            updateFeedback = null;
+        }
+    }
+
+    private void RefreshUpdateControls()
+    {
+        var release = availableAppRelease;
+        var canInstall = release is not null && !checkingAppUpdate && !installingAppUpdate;
+        var label = release is null ? "" : $"Обновить до {release.Version.ToString(3)}";
+        AppUpdateLink.Visibility = release is null ? Visibility.Collapsed : Visibility.Visible;
+        AppUpdateLink.IsEnabled = canInstall;
+        AppUpdateLabel.Text = label;
+        if (checkUpdateButton is null || installUpdateButton is null || updateFeedback is null) return;
+        checkUpdateButton.IsEnabled = !checkingAppUpdate && !installingAppUpdate;
+        installUpdateButton.IsEnabled = canInstall;
+        installUpdateButton.Visibility = AppUpdateLink.Visibility;
+        installUpdateButton.Content = label;
+        updateFeedback.Text = updateMessage;
+    }
 
     private async Task CheckAppUpdates(bool manual)
     {
         if (closed || checkingAppUpdate || installingAppUpdate) return;
         checkingAppUpdate = true;
         lastAppUpdateCheck = DateTimeOffset.UtcNow;
-        CheckAppUpdatesMenu.IsEnabled = false;
-        CheckAppUpdatesMenu.Header = "Проверка обновлений…";
+        updateMessage = "Проверка обновлений…";
+        RefreshUpdateControls();
         try
         {
             var current = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0, 0);
             var release = await appUpdater.CheckAsync(current, lifetime.Token);
             if (closed) return;
             availableAppRelease = release;
-            AppUpdateLink.Visibility = release is null ? Visibility.Collapsed : Visibility.Visible;
-            if (release is not null) AppUpdateLabel.Text = $"Обновить до {release.Version.ToString(3)}";
-            if (manual) Status.Text = release is null ? $"Установлена актуальная версия {current.ToString(3)}."
-                : $"Доступна версия {release.Version.ToString(3)}. Нажмите ссылку рядом с «Каналы» для установки.";
-            CheckAppUpdatesMenu.Header = "Проверить обновления плеера";
-            CheckAppUpdatesMenu.ToolTip = release is null ? $"Текущая версия: {current.ToString(3)}" : $"Доступна версия {release.Version.ToString(3)}";
+            updateMessage = release is null ? $"Установлена актуальная версия {current.ToString(3)}."
+                : $"Доступна версия {release.Version.ToString(3)}.";
         }
         catch (OperationCanceledException) when (closed) { }
         catch (InvalidDataException error)
         {
-            if (!closed)
-            {
-                CheckAppUpdatesMenu.Header = "Источник обновлений недоступен — повторить";
-                if (manual) Status.Text = error.Message;
-            }
+            updateMessage = error.Message;
         }
         catch
         {
-            if (!closed)
-            {
-                CheckAppUpdatesMenu.Header = "Повторить проверку обновлений";
-                if (manual) Status.Text = "Не удалось проверить обновления плеера. Проверьте подключение к интернету и доступность релизов GitHub.";
-            }
+            updateMessage = "Не удалось проверить обновления плеера. Проверьте подключение к интернету и доступность релизов GitHub.";
         }
         finally
         {
             checkingAppUpdate = false;
-            if (!closed) CheckAppUpdatesMenu.IsEnabled = true;
+            if (!closed)
+            {
+                if (manual && updateFeedback is null) Status.Text = updateMessage;
+                RefreshUpdateControls();
+            }
         }
     }
 
     private async void InstallAppUpdate_Click(object sender, RoutedEventArgs e)
     {
-        if (availableAppRelease is not { } release || installingAppUpdate || closed) return;
+        if (availableAppRelease is not { } release || checkingAppUpdate || installingAppUpdate || closed) return;
         installingAppUpdate = true;
-        AppUpdateLink.IsEnabled = false;
+        updateMessage = $"Скачивание версии {release.Version.ToString(3)}…";
+        Status.Text = updateMessage;
+        RefreshUpdateControls();
         try
         {
-            Status.Text = $"Скачивание версии {release.Version.ToString(3)}…";
             var directory = Path.Combine(AppPaths.DataDirectory, "updates", release.Version.ToString(3));
             var installer = await appUpdater.DownloadAsync(release, directory, lifetime.Token);
             if (closed) return;
@@ -657,12 +718,16 @@ public partial class MainWindow : Window
             Application.Current.Shutdown();
         }
         catch (OperationCanceledException) when (closed) { }
-        catch (InvalidDataException error) { if (!closed) Status.Text = error.Message; }
-        catch { if (!closed) Status.Text = "Не удалось установить обновление. Текущая версия и данные сохранены; попробуйте ещё раз."; }
+        catch (InvalidDataException error) { updateMessage = error.Message; }
+        catch { updateMessage = "Не удалось установить обновление. Попробуйте ещё раз."; }
         finally
         {
             installingAppUpdate = false;
-            if (!closed) AppUpdateLink.IsEnabled = true;
+            if (!closed)
+            {
+                Status.Text = updateMessage;
+                RefreshUpdateControls();
+            }
         }
     }
 
@@ -794,7 +859,8 @@ public partial class MainWindow : Window
             offsetSeconds = recording?.SeekPosition(offsetSeconds, 0, now) ?? 0;
             var segment = recording is null ? null : recording with { Start = recording.Start.AddSeconds(offsetSeconds) };
             using var media = new Media(vlc, segment is null ? channel.Stream : channel.ArchiveStream(segment, now));
-            if (segment is not null) media.AddOption($":run-time={Math.Max(1, (int)(segment.Stop - segment.Start).TotalSeconds)}");
+            if (segment is null) media.AddOption($":network-caching={settings.LiveBufferSeconds * 1000}");
+            else media.AddOption($":run-time={Math.Max(1, (int)(segment.Stop - segment.Start).TotalSeconds)}");
             // Close the archive input before opening a fresh live session.
             if (archiveProgramme is not null) player.Stop();
             if (player.Play(media))

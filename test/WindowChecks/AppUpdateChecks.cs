@@ -8,7 +8,7 @@ using IptvPlayer;
 
 internal static class AppUpdateChecks
 {
-    private const string Prefix = "https://github.com/Maksimasz/windows-iptv-player/releases/download/v0.0.7/";
+    private const string Prefix = "https://github.com/Maksimasz/CatLuIPTV/releases/download/v0.0.7/";
     private const string FileName = "CatLu-IPTV-0.0.7-Setup-x64.exe";
     private static string Json(string tag = "v0.0.7", bool prerelease = false, string prefix = Prefix) => JsonSerializer.Serialize(new {
         tag_name = tag, draft = false, prerelease,

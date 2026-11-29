@@ -45,8 +45,8 @@ internal static class Program
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
             Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 4, "Sources button opens playlist, EPG and app update actions");
-            Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("CheckAppUpdatesMenu") is MenuItem,
-                "Update link is hidden until a new release is found");
+            Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
+                "Player settings are accessible and the update link is hidden until a new release is found");
             Check(ReferenceEquals(Named("OpenPlaylist"), sources.ContextMenu.Items[0]) &&
                 ReferenceEquals(Named("OpenEpg"), sources.ContextMenu.Items[1]) &&
                 ReferenceEquals(Named("RefreshEpg"), sources.ContextMenu.Items[2]), "Existing actions are accessible in the menu");

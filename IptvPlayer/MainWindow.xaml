@@ -84,7 +84,7 @@
    </StackPanel>
    <StackPanel Grid.Column="1" Orientation="Horizontal">
     <Button Content="Программы" Click="ToggleGuide_Click" Margin="0,0,8,0"/>
-    <Button x:Name="SourcesButton" Content="⚙" Click="Sources_Click" FontSize="18" Padding="12,6" ToolTip="Плейлист и EPG" AutomationProperties.Name="Плейлист и EPG">
+    <Button x:Name="SourcesButton" Content="⚙" Click="Sources_Click" FontSize="18" Padding="12,6" ToolTip="Настройки" AutomationProperties.Name="Настройки">
      <Button.ContextMenu>
       <ContextMenu Background="#252A32" Foreground="#ECEEF2" BorderThickness="0" Padding="4" HasDropShadow="False">
        <ContextMenu.Template>
@@ -137,7 +137,7 @@
         <MenuItem Header="По ссылке…" Click="OpenEpgUrl_Click"/>
        </MenuItem>
        <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
-       <MenuItem x:Name="CheckAppUpdatesMenu" Header="Проверить обновления плеера" Click="CheckAppUpdates_Click"/>
+       <MenuItem x:Name="OpenPlayerSettings" Header="Настройки плеера…" Click="PlayerSettings_Click"/>
       </ContextMenu>
      </Button.ContextMenu>
     </Button>
