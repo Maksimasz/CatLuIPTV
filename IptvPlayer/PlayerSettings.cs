@@ -1,16 +1,53 @@
+using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace IptvPlayer;
 
 // shortcut: одинаковые название и группа имеют общую отметку; при появлении дублей добавить идентификатор провайдера.
 public sealed record FavoriteChannel(string Name, string Group);
 
-public sealed class SavedPlaylist
+public enum PlaylistEpgStatus { Unknown, Missing, Connected, Cached, Unavailable }
+
+public sealed class SavedPlaylist : INotifyPropertyChanged
 {
+    private PlaylistEpgStatus epgStatus;
+    private bool checkingEpg;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public string Source { get; set; } = "";
+    public PlaylistEpgStatus EpgStatus
+    {
+        get => epgStatus;
+        set
+        {
+            if (epgStatus == value) return;
+            epgStatus = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgStatusText)));
+        }
+    }
+    [JsonIgnore]
+    public bool CheckingEpg
+    {
+        get => checkingEpg;
+        set
+        {
+            if (checkingEpg == value) return;
+            checkingEpg = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgStatusText)));
+        }
+    }
+    [JsonIgnore]
+    public string EpgStatusText => CheckingEpg ? "Проверяем EPG поставщика…" : EpgStatus switch
+    {
+        PlaylistEpgStatus.Missing => "Ссылка на EPG поставщика не найдена",
+        PlaylistEpgStatus.Connected => "EPG поставщика подключён",
+        PlaylistEpgStatus.Cached => "EPG поставщика подключён из сохранённой копии",
+        PlaylistEpgStatus.Unavailable => "Ссылка на EPG найдена, источник недоступен",
+        _ => "EPG поставщика будет проверен при открытии"
+    };
+    public event PropertyChangedEventHandler? PropertyChanged;
     public override string ToString() => Name;
 }
 

@@ -44,7 +44,8 @@ internal static class Program
             Check(((StackPanel)Named("ArchiveSeekControls")).Visibility == Visibility.Collapsed, "Return to live hides archive seeking");
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
-            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 4, "Sources button opens playlist, EPG and app update actions");
+            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 5 &&
+                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[4]), "Settings menu includes About Player");
             Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
                 "Player settings are accessible and the update link is hidden until a new release is found");
             Check(ReferenceEquals(Named("OpenPlaylist"), sources.ContextMenu.Items[0]) &&

@@ -36,6 +36,10 @@ public partial class MainWindow : Window
     private MediaPlayer? player;
     private List<Channel> channels = [];
     private Epg? epg;
+    private Epg? playlistEpg;
+    private string? playlistEpgUrl;
+    private CancellationTokenSource? playlistEpgUpdate;
+    private Epg? defaultEpg;
     private Epg? israelEpg;
     private Epg? regionalEpg;
     private Epg? bcuEpg;
@@ -132,6 +136,7 @@ public partial class MainWindow : Window
                 else if (!remote)
                     errors.Add("Файл EPG не найден.");
             }
+            if (!closed) await LoadDefaultEpg();
             if (!closed) await LoadIsraelEpg();
             if (!closed) await LoadRegionalEpg();
             if (!closed) await LoadBcuEpg();
@@ -217,10 +222,32 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private bool HasCustomEpg => settings.EpgPath is { Length: > 0 } source &&
+        !string.Equals(source, EpgUpdater.TargetPath, StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(source, EpgUpdater.DefaultUrl, StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(source, "https://epg.one/epg2.xml.gz", StringComparison.OrdinalIgnoreCase);
+
+    private async Task LoadDefaultEpg()
+    {
+        if (!HasCustomEpg || defaultEpg is not null || !File.Exists(EpgUpdater.TargetPath)) return;
+        try
+        {
+            var cached = await Task.Run(() => Epg.Read(EpgUpdater.TargetPath), lifetime.Token);
+            if (closed) return;
+            defaultEpg = cached;
+            AttachSupplementalEpg();
+            UpdateGuide();
+        }
+        catch { }
+    }
+
     private void AttachSupplementalEpg()
     {
-        if (israelEpg is null && regionalEpg is null && bcuEpg is null && iptvxEpg is null && tvteamEpg is null) return;
+        if (epg is null && playlistEpg is null && defaultEpg is null && israelEpg is null && regionalEpg is null &&
+            bcuEpg is null && iptvxEpg is null && tvteamEpg is null) return;
         epg ??= new Epg();
+        epg.SetPlaylistGuide(playlistEpg, channels);
+        if (HasCustomEpg && defaultEpg is not null) epg.AddDefault(defaultEpg, channels);
         if (israelEpg is not null) epg.AddIsrael(israelEpg, channels);
         if (regionalEpg is not null) epg.AddRegional(regionalEpg, channels);
         if (bcuEpg is not null) epg.AddBcu(bcuEpg, channels);
@@ -228,14 +255,77 @@ public partial class MainWindow : Window
         if (tvteamEpg is not null) epg.AddRegional(tvteamEpg, channels, "tvteam");
     }
 
-    private async Task<bool> LoadPlaylist(string path, List<Channel>? prepared = null)
+    private async Task LoadPlaylistEpg(bool forceRefresh = false)
+    {
+        if (closed || playlistEpgUrl is not { } url) return;
+        var saved = settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId);
+        playlistEpgUpdate?.Cancel();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        playlistEpgUpdate = cancellation;
+        var token = cancellation.Token;
+        var cache = RemoteSource.CachePath(url, ".xml.gz");
+        if (saved is not null) saved.CheckingEpg = true;
+
+        void Apply(Epg guide)
+        {
+            if (token.IsCancellationRequested || closed) return;
+            playlistEpg = guide;
+            epg ??= new Epg();
+            epg.SetPlaylistGuide(guide, channels);
+            UpdateGuide();
+        }
+
+        try
+        {
+            if (playlistEpg is null && File.Exists(cache))
+            {
+                try { Apply(await Task.Run(() => Epg.Read(cache), token)); }
+                catch (IOException) { }
+                catch (System.Xml.XmlException) { }
+            }
+            token.ThrowIfCancellationRequested();
+            if (forceRefresh || playlistEpg is null || EpgUpdater.NeedsUpdate(cache, DateTimeOffset.UtcNow))
+            {
+                Apply((await EpgUpdater.UpdateAsync(cache, cancellation: token, sourceUrl: url)).Guide);
+                if (!token.IsCancellationRequested && saved is not null) saved.EpgStatus = PlaylistEpgStatus.Connected;
+            }
+            else if (saved is not null) saved.EpgStatus = PlaylistEpgStatus.Cached;
+        }
+        catch when (token.IsCancellationRequested) { }
+        catch
+        {
+            if (saved is not null)
+                saved.EpgStatus = playlistEpg is null ? PlaylistEpgStatus.Unavailable : PlaylistEpgStatus.Cached;
+        }
+        finally
+        {
+            if (playlistEpgUpdate == cancellation)
+            {
+                playlistEpgUpdate = null;
+                if (saved is not null) saved.CheckingEpg = false;
+                if (!token.IsCancellationRequested) SaveSettings();
+            }
+            else if (saved is not null && !ReferenceEquals(saved, settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId)))
+                saved.CheckingEpg = false;
+        }
+    }
+
+    private async Task<bool> LoadPlaylist(string path, PlaylistData? prepared = null)
     {
         var version = ++playlistLoadVersion;
         try
         {
             var loaded = prepared ?? await RemoteSource.ReadPlaylist(path, lifetime.Token);
-            if (closed || version != playlistLoadVersion || loaded.Count == 0) return false;
-            channels = loaded;
+            if (closed || version != playlistLoadVersion || loaded.Channels.Count == 0) return false;
+            playlistEpgUpdate?.Cancel();
+            playlistEpg = null;
+            playlistEpgUrl = loaded.EpgUrl;
+            channels = loaded.Channels;
+            if (playlistEpgUrl is null && settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) is { } saved)
+            {
+                saved.CheckingEpg = false;
+                saved.EpgStatus = PlaylistEpgStatus.Missing;
+            }
             AttachSupplementalEpg();
             settings.PlaylistPath = path;
             rebuildingFilters = true;
@@ -261,6 +351,7 @@ public partial class MainWindow : Window
             if (Channels.SelectedItem is not null) Channels.ScrollIntoView(Channels.SelectedItem);
             else ChannelsColumn.Width = new GridLength(250);
             UpdateGuide();
+            _ = LoadPlaylistEpg();
             return true;
         }
         catch { return false; }
@@ -286,8 +377,8 @@ public partial class MainWindow : Window
             if (closed || version != epgLoadVersion) return false;
             epg = loaded;
             primaryEpgLoaded = true;
-            AttachSupplementalEpg();
             settings.EpgPath = path;
+            AttachSupplementalEpg();
             UpdateGuide();
             return true;
         }
@@ -315,6 +406,10 @@ public partial class MainWindow : Window
     private void ClearPlaylistChannels()
     {
         ++playlistLoadVersion;
+        playlistEpgUpdate?.Cancel();
+        playlistEpgUrl = null;
+        playlistEpg = null;
+        epg?.SetPlaylistGuide(null, channels);
         player?.Stop();
         playingChannel = null;
         settings.ChannelName = settings.ChannelGroup = settings.SelectedGroup = null;
@@ -348,7 +443,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> ChangePlaylist(SavedPlaylist? previous, SavedPlaylist? replacement)
     {
-        List<Channel>? prepared = null;
+        PlaylistData? prepared = null;
         if (replacement is not null)
         {
             try { prepared = await RemoteSource.ReadPlaylist(replacement.Source, lifetime.Token); }
@@ -368,7 +463,7 @@ public partial class MainWindow : Window
             catch (OperationCanceledException) { throw new InvalidOperationException("Сервер плейлиста не ответил вовремя. Попробуйте ещё раз."); }
             catch (InvalidDataException error) { throw new InvalidOperationException(error.Message); }
             catch { throw new InvalidOperationException("Не удалось прочитать плейлист. Проверьте файл или ссылку."); }
-            if (prepared.Count == 0 || closed) return false;
+            if (prepared.Channels.Count == 0 || closed) return false;
         }
         var wasActive = previous?.Id == settings.ActivePlaylistId;
         if (previous is not null) settings.Playlists.Remove(previous);
@@ -409,6 +504,8 @@ public partial class MainWindow : Window
         try
         {
             if (!await LoadEpg(source)) { Status.Text = "Не удалось загрузить EPG. Проверьте файл или ссылку на XMLTV (XML или GZ)."; return; }
+            await LoadDefaultEpg();
+            if (closed) return;
             Status.Text = $"EPG загружен. Сопоставлено каналов: {channels.Count(c => epg?.Match(c) is not null)} из {channels.Count}.";
             SaveSettings();
         }
@@ -433,14 +530,19 @@ public partial class MainWindow : Window
         IProgress<string> progress = new Progress<string>(message => { if (!closed) Status.Text = message; });
         try
         {
-            foreach (var source in new[] { "main", "israel", "regional", "bcu", "iptvx", "tvteam" })
+            if (!staleOnly) await LoadPlaylistEpg(forceRefresh: true);
+            foreach (var source in new[] { "main", "default", "israel", "regional", "bcu", "iptvx", "tvteam" })
             {
                 if (closed || cancellation.IsCancellationRequested) return;
-                var mainUrl = RemoteSource.IsUrl(settings.EpgPath ?? "") ? settings.EpgPath! : "http://epg.one/epg2.xml.gz";
-                var mainPath = RemoteSource.IsUrl(settings.EpgPath ?? "")
+                var remoteMain = RemoteSource.IsUrl(settings.EpgPath ?? "");
+                if ((source == "default" && !HasCustomEpg) || (source == "main" && HasCustomEpg && !remoteMain)) continue;
+                var mainUrl = remoteMain ? settings.EpgPath! : EpgUpdater.DefaultUrl;
+                if (source == "main" && remoteMain && string.Equals(mainUrl, playlistEpgUrl, StringComparison.Ordinal)) continue;
+                var mainPath = remoteMain
                     ? RemoteSource.CachePath(mainUrl, ".xml.gz") : EpgUpdater.TargetPath;
                 var (path, url, name, cachedPath, loaded) = source switch
                 {
+                    "default" => (EpgUpdater.TargetPath, EpgUpdater.DefaultUrl, "Резервный EPG.ONE", EpgUpdater.TargetPath, defaultEpg is not null),
                     "israel" => (EpgUpdater.IsraelPath, EpgUpdater.IsraelUrl, "Израиль",
                         File.Exists(EpgUpdater.IsraelPath) ? EpgUpdater.IsraelPath : Path.Combine(AppPaths.ResourcesDirectory, "epg-il.xml"), israelEpg is not null),
                     "regional" => (EpgUpdater.RegionalPath, EpgUpdater.RegionalUrl, "Дополнительный EPG",
@@ -451,7 +553,7 @@ public partial class MainWindow : Window
                         File.Exists(EpgUpdater.IptvxPath) ? EpgUpdater.IptvxPath : Path.Combine(AppPaths.ResourcesDirectory, "epg (2).xml.gz"), iptvxEpg is not null),
                     "tvteam" => (EpgUpdater.TvteamPath, EpgUpdater.TvteamUrl, "TVTeam",
                         File.Exists(EpgUpdater.TvteamPath) ? EpgUpdater.TvteamPath : Path.Combine(AppPaths.ResourcesDirectory, "7.2.xml"), tvteamEpg is not null),
-                    _ => (mainPath, mainUrl, "Основной EPG", RemoteSource.IsUrl(settings.EpgPath ?? "") ? mainPath : settings.EpgPath ?? mainPath, primaryEpgLoaded)
+                    _ => (mainPath, mainUrl, "Основной EPG", mainPath, primaryEpgLoaded)
                 };
                 if (staleOnly && loaded && !EpgUpdater.NeedsUpdate(cachedPath, DateTimeOffset.UtcNow)) continue;
                 try
@@ -459,12 +561,19 @@ public partial class MainWindow : Window
                     progress.Report($"Обновление: {name}…");
                     var result = await EpgUpdater.UpdateAsync(path, progress, cancellation.Token, url);
                     if (closed || cancellation.IsCancellationRequested) return;
-                    if (source == "iptvx") iptvxEpg = result.Guide;
+                    if (source == "default") defaultEpg = result.Guide;
+                    else if (source == "iptvx") iptvxEpg = result.Guide;
                     else if (source == "tvteam") tvteamEpg = result.Guide;
                     else if (source == "bcu") bcuEpg = result.Guide;
                     else if (source == "regional") regionalEpg = result.Guide;
                     else if (source == "israel") israelEpg = result.Guide;
-                    else { epg = result.Guide; primaryEpgLoaded = true; if (!RemoteSource.IsUrl(settings.EpgPath ?? "")) settings.EpgPath = path; }
+                    else
+                    {
+                        epg = result.Guide;
+                        primaryEpgLoaded = true;
+                        if (!remoteMain) settings.EpgPath = path;
+                        if (path == EpgUpdater.TargetPath) defaultEpg = null;
+                    }
                     AttachSupplementalEpg();
                     UpdateGuide();
                     messages.Add($"{name}: обновлено ({result.Count:N0} передач).");
@@ -607,6 +716,41 @@ public partial class MainWindow : Window
     }
 
     private void SetPlaybackState(string text) => Dispatcher.BeginInvoke(() => { if (!closed) PlaybackState.Text = archiveProgramme is not null && player?.IsPlaying == true ? "Архив" : text; });
+    private void AboutPlayer_Click(object sender, RoutedEventArgs e)
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text = $"CatLu IPTV {version}", FontSize = 22, FontWeight = FontWeights.Bold });
+        var address = new TextBox
+        {
+            Text = AppUpdater.RepositoryUrl, IsReadOnly = true, Margin = new Thickness(0, 12, 0, 8),
+            Background = Background, Foreground = Foreground, Padding = new Thickness(8)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(address, "Адрес репозитория GitHub");
+        panel.Children.Add(address);
+        var open = new Button { Content = "Открыть репозиторий", HorizontalAlignment = HorizontalAlignment.Left };
+        panel.Children.Add(open);
+        var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(feedback);
+        open.Click += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppUpdater.RepositoryUrl) { UseShellExecute = true });
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                feedback.Text = "Не удалось открыть браузер. Скопируйте адрес из поля выше.";
+            }
+        };
+        new Window
+        {
+            Title = "О плеере", Owner = this, Width = 430, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
+        }.ShowDialog();
+    }
+
     private void PlayerSettings_Click(object sender, RoutedEventArgs e)
     {
         var buffer = new Slider

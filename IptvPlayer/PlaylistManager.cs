@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -11,7 +12,17 @@ public static class PlaylistManager
     public static Window Create(Window owner, List<SavedPlaylist> playlists,
         Func<SavedPlaylist?, SavedPlaylist?, Task<bool>> change)
     {
-        var list = new ListBox { Height = 160, Margin = new Thickness(0, 10, 0, 16), DisplayMemberPath = "Name" };
+        var list = new ListBox { Height = 160, Margin = new Thickness(0, 10, 0, 16) };
+        var row = new FrameworkElementFactory(typeof(StackPanel));
+        var rowName = new FrameworkElementFactory(typeof(TextBlock));
+        rowName.SetBinding(TextBlock.TextProperty, new Binding(nameof(SavedPlaylist.Name)));
+        row.AppendChild(rowName);
+        var rowEpg = new FrameworkElementFactory(typeof(TextBlock));
+        rowEpg.SetBinding(TextBlock.TextProperty, new Binding(nameof(SavedPlaylist.EpgStatusText)));
+        rowEpg.SetValue(TextBlock.FontSizeProperty, 12.0);
+        rowEpg.SetValue(UIElement.OpacityProperty, 0.8);
+        row.AppendChild(rowEpg);
+        list.ItemTemplate = new DataTemplate(typeof(SavedPlaylist)) { VisualTree = row };
         TextBox Input() => new() { Background = new SolidColorBrush(Color.FromRgb(21, 25, 31)),
             Foreground = Brushes.WhiteSmoke, CaretBrush = Brushes.WhiteSmoke, BorderThickness = new Thickness(0),
             Padding = new Thickness(9), Margin = new Thickness(0, 6, 0, 12) };

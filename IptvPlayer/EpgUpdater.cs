@@ -11,6 +11,7 @@ public static class EpgUpdater
 {
     private static readonly HttpClient client = new() { Timeout = Timeout.InfiniteTimeSpan };
     public static readonly string TargetPath = AppPaths.EpgPath;
+    public const string DefaultUrl = "http://epg.one/epg2.xml.gz";
 
     public static readonly string IsraelPath = Path.Combine(AppPaths.ResourcesDirectory, "epg-israel.xml.gz");
     public const string IsraelUrl = "https://iptv-epg.org/files/epg-il.xml";
@@ -26,7 +27,7 @@ public static class EpgUpdater
         !File.Exists(path) || now.UtcDateTime - File.GetLastWriteTimeUtc(path) >= TimeSpan.FromHours(12);
 
     public static async Task<(Epg Guide, int Count)> UpdateAsync(string targetPath,
-        IProgress<string>? progress = null, CancellationToken cancellation = default, string sourceUrl = "http://epg.one/epg2.xml.gz")
+        IProgress<string>? progress = null, CancellationToken cancellation = default, string sourceUrl = DefaultUrl)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetPath))!);
         var downloadPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".download.gz";

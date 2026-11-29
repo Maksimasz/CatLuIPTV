@@ -19,10 +19,11 @@ internal static class SourceChecks
         using var transport = new HttpClient(handler);
         try
         {
-            handler.Body = Encoding.UTF8.GetBytes("#EXTM3U\n#EXTINF:-1,Test\nhttps://example.invalid/live\n");
-            var channels = await RemoteSource.ReadPlaylist(url, default, transport);
+            const string epgUrl = "https://example.invalid/provider.xml.gz";
+            handler.Body = Encoding.UTF8.GetBytes($"\uFEFF#EXTM3U x-tvg-url=\"file:///ignore,{epgUrl}\"\n#EXTINF:-1,Test\nhttps://example.invalid/live\n");
+            var playlist = await RemoteSource.ReadPlaylist(url, default, transport);
             Check(handler.UserAgent.Contains("VLC/"));
-            Check(channels.Count == 1 && channels[0].Name == "Test" && File.Exists(playlistCache));
+            Check(playlist.Channels.Single().Name == "Test" && playlist.EpgUrl == epgUrl && File.Exists(playlistCache));
             handler.Status = HttpStatusCode.Forbidden;
             bool rejected = false;
             try { await RemoteSource.ReadPlaylist(url + "/blocked", default, transport); }
@@ -30,7 +31,8 @@ internal static class SourceChecks
             Check(rejected);
             handler.Status = HttpStatusCode.OK;
             handler.Body = Encoding.UTF8.GetBytes("<html>Invalid playlist</html>");
-            Check((await RemoteSource.ReadPlaylist(url, default, transport)).Count == 1);
+            var cached = await RemoteSource.ReadPlaylist(url, default, transport);
+            Check(cached.Channels.Count == 1 && cached.EpgUrl == epgUrl);
             var now = DateTime.UtcNow;
             var xml = $"<tv><channel id='test'><display-name>Test</display-name></channel><programme channel='test' start='{now:yyyyMMddHHmmss} +0000' stop='{now.AddHours(1):yyyyMMddHHmmss} +0000'><title>Test show</title></programme></tv>";
             foreach (var compressed in new[] { false, true })

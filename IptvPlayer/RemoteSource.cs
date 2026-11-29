@@ -39,9 +39,9 @@ public static class RemoteSource
     public static string CachePath(string url, string extension) => Path.Combine(AppPaths.ResourcesDirectory,
         "remote-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url))) + extension);
 
-    public static async Task<List<Channel>> ReadPlaylist(string source, CancellationToken cancellation, HttpClient? transport = null)
+    public static async Task<PlaylistData> ReadPlaylist(string source, CancellationToken cancellation, HttpClient? transport = null)
     {
-        if (!IsUrl(source)) return await Task.Run(() => Playlist.Read(source), cancellation);
+        if (!IsUrl(source)) return await Task.Run(() => Playlist.ReadDocument(source), cancellation);
         var cache = CachePath(source, ".m3u8");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
@@ -61,8 +61,8 @@ public static class RemoteSource
             buffer.Position = 0;
             using var reader = new StreamReader(buffer);
             var text = await reader.ReadToEndAsync(timeout.Token);
-            var channels = Playlist.Parse(text.Split('\n'));
-            if (channels.Count == 0) throw new InvalidDataException("Источник не содержит каналов M3U. Возможно, сервер вернул страницу сайта или входа.");
+            var playlist = Playlist.ParseDocument(text.Split('\n'));
+            if (playlist.Channels.Count == 0) throw new InvalidDataException("Источник не содержит каналов M3U. Возможно, сервер вернул страницу сайта или входа.");
             Directory.CreateDirectory(AppPaths.ResourcesDirectory);
             var temporary = cache + ".tmp";
             try
@@ -71,9 +71,9 @@ public static class RemoteSource
                 File.Move(temporary, cache, true);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
-            return channels;
+            return playlist;
         }
-        catch when (!cancellation.IsCancellationRequested && File.Exists(cache)) { return Playlist.Read(cache); }
+        catch when (!cancellation.IsCancellationRequested && File.Exists(cache)) { return Playlist.ReadDocument(cache); }
     }
 
     public static string? Prompt(Window owner, string title)

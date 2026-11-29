@@ -10,7 +10,7 @@ public sealed record AppRelease(Version Version, string FileName, Uri InstallerU
 
 public sealed class AppUpdater
 {
-    private const string RepositoryUrl = "https://github.com/Maksimasz/CatLuIPTV/";
+    public const string RepositoryUrl = "https://github.com/Maksimasz/CatLuIPTV";
     private readonly HttpClient client;
     public AppUpdater(HttpClient? client = null) => this.client = client ?? new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
     public static bool IsDue(DateTimeOffset now, DateTimeOffset lastCheck) => now - lastCheck >= TimeSpan.FromHours(24);
@@ -39,7 +39,7 @@ public sealed class AppUpdater
             if (asset.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("В релизе отсутствует установщик или контрольная сумма.");
             var url = asset.GetProperty("browser_download_url").GetString();
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
-                !uri.AbsoluteUri.StartsWith(RepositoryUrl + "releases/download/", StringComparison.Ordinal))
+                !uri.AbsoluteUri.StartsWith(RepositoryUrl + "/releases/download/", StringComparison.Ordinal))
                 throw new InvalidDataException("Некорректный адрес обновления.");
             return uri;
         }

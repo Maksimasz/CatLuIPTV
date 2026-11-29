@@ -181,11 +181,11 @@ public sealed class Epg
         {
             var name = channel.Name;
             regionalGroups.TryGetValue(channel.Group, out var region);
-            var suffix = System.Text.RegularExpressions.Regex.Match(name, @"\s+([A-Z]{2})$",
+            var suffix = System.Text.RegularExpressions.Regex.Match(name, @"(?:\s+(?<country>[A-Z]{2})|\s*\[(?<country>[A-Z]{2})\])$",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (suffix.Success && regions.Contains(suffix.Groups[1].Value))
+            if (suffix.Success && regions.Contains(suffix.Groups["country"].Value))
             {
-                region = suffix.Groups[1].Value.ToUpperInvariant();
+                region = suffix.Groups["country"].Value.ToUpperInvariant();
                 name = name[..suffix.Index];
             }
             if (region is null && System.Text.RegularExpressions.Regex.IsMatch(name, @"[А-Яа-яЁё]")) region = "RU";
@@ -237,23 +237,48 @@ public sealed class Epg
     };
 
     private readonly Dictionary<(string Name, string Group), string> bcuMatches = [];
+    private readonly Dictionary<(string Name, string Group), string> defaultMatches = [];
+    private readonly Dictionary<Channel, string> playlistMatches = [];
 
-    public void AddBcu(Epg guide, IEnumerable<Channel> channels)
+    public void SetPlaylistGuide(Epg? guide, IEnumerable<Channel> channels)
     {
-        bcuMatches.Clear();
+        foreach (var key in playlistMatches.Values) programmes.Remove(key);
+        playlistMatches.Clear();
+        if (guide is null) return;
         foreach (var channel in channels)
         {
             var id = guide.Match(channel);
             if (id is null || !guide.programmes.TryGetValue(id, out var schedule)) continue;
-            var key = "bcu:" + id;
+            var key = "playlist:" + id;
+            programmes[key] = schedule;
+            playlistMatches[channel] = key;
+        }
+    }
+
+    public void AddBcu(Epg guide, IEnumerable<Channel> channels) =>
+        AddMatchedGuide(guide, channels, bcuMatches, "bcu:");
+
+    public void AddDefault(Epg guide, IEnumerable<Channel> channels) =>
+        AddMatchedGuide(guide, channels, defaultMatches, "default:");
+
+    private void AddMatchedGuide(Epg guide, IEnumerable<Channel> channels,
+        Dictionary<(string Name, string Group), string> matches, string prefix)
+    {
+        matches.Clear();
+        foreach (var channel in channels)
+        {
+            var id = guide.Match(channel);
+            if (id is null || !guide.programmes.TryGetValue(id, out var schedule)) continue;
+            var key = prefix + id;
             programmes[key] = schedule;
             ids.Add(key);
-            bcuMatches[(channel.Name, channel.Group)] = key;
+            matches[(channel.Name, channel.Group)] = key;
         }
     }
 
     public string? Match(Channel channel)
     {
+        if (playlistMatches.TryGetValue(channel, out var playlistId) && Upcoming(playlistId).Any()) return playlistId;
         if (IsraelChannelId(channel) is not null)
             foreach (var source in new[] { iptvxMatches, tvteamMatches })
                 if (source.TryGetValue((channel.Name, channel.Group), out var russianId) && HasRussianSchedule(russianId)) return russianId;
@@ -268,6 +293,7 @@ public sealed class Epg
         if (bcuMatches.TryGetValue((channel.Name, channel.Group), out var bcuId) && Upcoming(bcuId).Any()) return bcuId;
         if (iptvxMatches.TryGetValue((channel.Name, channel.Group), out var iptvxId) && Upcoming(iptvxId).Any()) return iptvxId;
         if (tvteamMatches.TryGetValue((channel.Name, channel.Group), out var tvteamId) && Upcoming(tvteamId).Any()) return tvteamId;
+        if (defaultMatches.TryGetValue((channel.Name, channel.Group), out var defaultId) && Upcoming(defaultId).Any()) return defaultId;
         return primary;
     }
 

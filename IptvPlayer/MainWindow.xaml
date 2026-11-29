@@ -138,6 +138,7 @@
        </MenuItem>
        <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
        <MenuItem x:Name="OpenPlayerSettings" Header="Настройки плеера…" Click="PlayerSettings_Click"/>
+       <MenuItem x:Name="AboutPlayer" Header="О плеере…" Click="AboutPlayer_Click"/>
       </ContextMenu>
      </Button.ContextMenu>
     </Button>

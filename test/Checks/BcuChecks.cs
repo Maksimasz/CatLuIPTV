@@ -39,6 +39,10 @@ public static class BcuChecks
         Check(empty.Match(otherRegion) is null, "BCU does not guess a different country suffix");
         empty.AddBcu(new Epg(), new[] { channel });
         Check(empty.Match(channel) == "same" && !empty.Upcoming("same").Any(), "Obsolete BCU mappings are cleared");
+        empty.AddDefault(bcu, new[] { channel });
+        primary.AddDefault(bcu, new[] { channel });
+        Check(empty.Match(channel) == "default:same" && empty.Upcoming("default:same").Any(), "EPG.ONE fills gaps in the selected source");
+        Check(primary.Match(channel) == "same", "EPG.ONE preserves an available primary schedule");
         Console.WriteLine("BCU: exact matching, priority, fallback and ID isolation: OK");
     }
 }

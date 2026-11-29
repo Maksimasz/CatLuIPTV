@@ -28,8 +28,9 @@ public static class ExtraChecks
         <programme channel="nine" start="20991020120000 +0000" stop="20991020130000 +0000"><title>תוכנית אחרת</title></programme></tv>
         """);
         var us = Channel("Example HD US");
+        var bracketedUs = Channel("Example HD [US]");
         var tr = Channel("Example HD TR");
-        var local = new[] { channel9, us, tr };
+        var local = new[] { channel9, us, bracketedUs, tr };
         var combined = new Epg();
         combined.AddIsrael(israel, local);
         combined.AddRegional(tvteam, local, "tvteam");
@@ -37,7 +38,17 @@ public static class ExtraChecks
         combined.AddRegional(iptvx, local, "iptvx");
         Check(combined.Match(channel9) == "iptvx:nine" && combined.HasRussianSchedule("iptvx:nine"), "Russian Israel schedule takes priority");
         Check(combined.Upcoming("iptvx:nine").Single().Title == "Русская передача", "Russian programme displayed without changing primary data");
-        Check(combined.Match(us) == "iptvx:us" && combined.Match(tr) is null, "Bracket country codes and country isolation");
+        Check(combined.Match(us) == "iptvx:us" && combined.Match(bracketedUs) == "iptvx:us" &&
+            combined.Match(tr) is null, "Bracket country codes and country isolation");
+        var provider = Parse("""
+        <tv><channel id="provider"><display-name>Channel 9 FHD IL</display-name></channel>
+        <programme channel="provider" start="20991020120000 +0000" stop="20991020130000 +0000"><title>Provider schedule</title></programme></tv>
+        """);
+        combined.SetPlaylistGuide(provider, local);
+        Check(combined.Match(channel9) == "playlist:provider", "Provider schedule takes priority over regional sources");
+        Check(combined.Match(us) == "iptvx:us", "Regional schedule fills channels missing from the provider");
+        combined.SetPlaylistGuide(null, local);
+        Check(combined.Match(channel9) == "iptvx:nine", "Provider mapping is cleared when changing playlists");
         combined.AddRegional(new Epg(), local, "iptvx");
         Check(combined.Match(channel9) == "israel:ישראלפלוס.il", "Absent Russian schedule keeps Hebrew fallback");
         var expired = Parse("""

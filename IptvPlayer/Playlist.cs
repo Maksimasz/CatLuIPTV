@@ -45,6 +45,8 @@ public sealed class Channel : INotifyPropertyChanged
     public override string ToString() => Name;
 }
 
+public sealed record PlaylistData(List<Channel> Channels, string? EpgUrl);
+
 public static class Playlist
 {
     public static List<Channel> Filter(IEnumerable<Channel> channels, string query, string? group, bool favoritesOnly) =>
@@ -52,16 +54,27 @@ public static class Playlist
             (!favoritesOnly || c.IsFavorite) &&
             (c.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || c.Group.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
 
-    public static List<Channel> Read(string path) => Parse(File.ReadLines(path));
+    public static List<Channel> Read(string path) => ReadDocument(path).Channels;
+    public static PlaylistData ReadDocument(string path) => ParseDocument(File.ReadLines(path));
 
-    public static List<Channel> Parse(IEnumerable<string> lines)
+    public static List<Channel> Parse(IEnumerable<string> lines) => ParseDocument(lines).Channels;
+
+    public static PlaylistData ParseDocument(IEnumerable<string> lines)
     {
         var result = new List<Channel>();
+        string? epgUrl = null;
         string? info = null;
         string group = "";
         foreach (var raw in lines)
         {
             var line = raw.Trim().TrimStart('\uFEFF');
+            if (epgUrl is null && line.Length > 7 && char.IsWhiteSpace(line[7]) &&
+                line.StartsWith("#EXTM3U", StringComparison.OrdinalIgnoreCase))
+            {
+                epgUrl = Regex.Matches(line, "(?:^|\\s)(?:x-tvg-url|url-tvg|tvg-url)\\s*=\\s*([\"'])(.*?)\\1", RegexOptions.IgnoreCase)
+                    .SelectMany(attribute => attribute.Groups[2].Value.Split(',', StringSplitOptions.TrimEntries))
+                    .FirstOrDefault(value => Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https");
+            }
             if (line.StartsWith("#EXTINF:", StringComparison.OrdinalIgnoreCase)) { info = line; group = ""; continue; }
             if (info is not null && line.StartsWith("#EXTGRP:", StringComparison.OrdinalIgnoreCase))
             {
@@ -89,6 +102,6 @@ public static class Playlist
             }
             info = null;
         }
-        return result;
+        return new PlaylistData(result, epgUrl);
     }
 }
