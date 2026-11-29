@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private DateTimeOffset lastAppUpdateCheck = DateTimeOffset.MinValue;
     private bool checkingAppUpdate;
     private bool installingAppUpdate;
+    private bool refreshingPlaylists;
+    private DateTimeOffset nextPlaylistRefresh = DateTimeOffset.UtcNow.AddHours(6);
     private Button? checkUpdateButton;
     private Button? installUpdateButton;
     private TextBlock? updateFeedback;
@@ -59,6 +61,16 @@ public partial class MainWindow : Window
     private bool archiveMode;
     private Programme? archiveProgramme;
     private double archiveOffsetSeconds;
+    private DateTimeOffset nextBookmarkSave;
+    private bool archiveProgressActive;
+    private bool liveReconnectEnabled;
+    private bool playbackPaused;
+    private int reconnectAttempts;
+    private long lastLiveTime = -1;
+    private long lastLiveOutput = -1;
+    private long lastLiveProgress;
+    private long liveStableSince;
+    private readonly System.Windows.Threading.DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly System.Windows.Threading.DispatcherTimer archiveProgressTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private Channel? archiveGuideChannel;
     private sealed record ArchiveDay(DateTime Date, string Label);
@@ -76,7 +88,12 @@ public partial class MainWindow : Window
         // VideoView рисует содержимое поверх видео в отдельном окне; передаём ему стили.
         VideoOverlay.Resources.MergedDictionaries.Add(Resources);
         controlsIdle.Tick += ControlsIdle_Tick;
-        archiveProgressTimer.Tick += (_, _) => UpdateNow();
+        archiveProgressTimer.Tick += (_, _) =>
+        {
+            UpdateNow();
+            if (DateTimeOffset.UtcNow >= nextBookmarkSave) SaveArchivePosition();
+        };
+        liveTimer.Tick += (_, _) => CheckLivePlayback();
         recordingTimer.Tick += (_, _) => UpdateRecording();
         try
         {
@@ -99,9 +116,12 @@ public partial class MainWindow : Window
         timer.Tick += async (_, _) =>
         {
             UpdateGuide();
+            if (!restoring && settings.AutoRefreshPlaylists && DateTimeOffset.UtcNow >= nextPlaylistRefresh)
+                await RefreshPlaylists(all: true);
             if (AppUpdater.IsDue(DateTimeOffset.UtcNow, lastAppUpdateCheck)) await CheckAppUpdates(false);
         };
         timer.Start();
+        liveTimer.Start();
         Loaded += RestoreSession;
     }
 
@@ -456,40 +476,93 @@ public partial class MainWindow : Window
     }
 
     private async void RefreshPlaylist_Click(object sender, RoutedEventArgs e) => await RefreshActivePlaylist();
+    private async void RefreshAllPlaylists_Click(object sender, RoutedEventArgs e) => await RefreshPlaylists(all: true);
 
-    private async Task RefreshActivePlaylist()
+    private Task RefreshActivePlaylist() => RefreshPlaylists(all: false);
+
+    private async Task RefreshPlaylists(bool all)
     {
-        if (closed || !RefreshPlaylist.IsEnabled) return;
-        var active = settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId);
-        if (active is null)
+        if (closed || refreshingPlaylists) return;
+        var targets = settings.Playlists.Where(p => all || p.Id == settings.ActivePlaylistId).ToArray();
+        if (targets.Length == 0)
         {
+            if (all) nextPlaylistRefresh = DateTimeOffset.UtcNow.AddHours(6);
             Status.Text = "Выберите плейлист для обновления.";
             return;
         }
-        var version = playlistLoadVersion;
-        RefreshPlaylist.IsEnabled = false;
-        Status.Text = $"Обновление плейлиста «{active.Name}»…";
+        refreshingPlaylists = true;
+        RefreshPlaylist.IsEnabled = RefreshAllPlaylists.IsEnabled = false;
+        var messages = new List<string>();
         try
         {
-            var loaded = await RemoteSource.ReadPlaylist(active.Source, lifetime.Token, allowCachedFallback: false);
-            if (closed || version != playlistLoadVersion) return;
-            var selected = Channels.SelectedItem as Channel;
-            var replacement = selected is null ? null : loaded.Channels.FirstOrDefault(c =>
-                c.Stream == selected.Stream && c.Name == selected.Name && c.Group == selected.Group);
-            if (!await LoadPlaylist(active.Source, loaded, replacement, keepSearch: true))
-                throw new InvalidDataException();
+            foreach (var playlist in targets)
+            {
+                if (closed) return;
+                if (!settings.Playlists.Contains(playlist)) continue;
+                Status.Text = $"Обновление плейлиста «{playlist.Name}»…";
+                try
+                {
+                    var version = playlistLoadVersion;
+                    var before = await PreviousPlaylistChannels(playlist);
+                    var loaded = await RemoteSource.ReadPlaylist(playlist.Source, lifetime.Token, allowCachedFallback: false);
+                    if (closed) return;
+                    if (!settings.Playlists.Contains(playlist)) continue;
+                    if (settings.ActivePlaylistId == playlist.Id && version == playlistLoadVersion)
+                    {
+                        var selected = Channels.SelectedItem as Channel;
+                        var replacement = selected is null ? null : loaded.Channels.FirstOrDefault(c =>
+                            c.Stream == selected.Stream && c.Name == selected.Name && c.Group == selected.Group);
+                        if (!await LoadPlaylist(playlist.Source, loaded, replacement, keepSearch: true))
+                            throw new InvalidDataException();
+                    }
+                    else if (settings.ActivePlaylistId != playlist.Id)
+                    {
+                        PrepareSearchChannels(playlist, loaded);
+                        searchPlaylists[playlist] = Task.FromResult<PlaylistData?>(loaded);
+                        if (!string.IsNullOrWhiteSpace(Search.Text)) FilterChannels();
+                    }
+                    var changes = before is null ? "" : PlaylistChanges(before, loaded.Channels);
+                    messages.Add($"{playlist.Name}: {loaded.Channels.Count} каналов{changes}.");
+                }
+                catch when (!closed)
+                {
+                    messages.Add($"{playlist.Name}: обновить не удалось. Сохранённый список оставлен.");
+                }
+            }
             SaveSettings();
-            Status.Text = $"Плейлист «{active.Name}» обновлён. Каналов: {channels.Count}.";
+            if (!closed && messages.Count > 0) Status.Text = string.Join(" ", messages);
         }
-        catch
-        {
-            if (!closed && settings.ActivePlaylistId == active.Id)
-                Status.Text = "Не удалось обновить плейлист. Сохранённый список каналов доступен.";
-        }
+        catch (OperationCanceledException) when (closed) { }
         finally
         {
-            if (!closed) RefreshPlaylist.IsEnabled = true;
+            refreshingPlaylists = false;
+            if (all) nextPlaylistRefresh = DateTimeOffset.UtcNow.AddHours(6);
+            if (!closed) RefreshPlaylist.IsEnabled = RefreshAllPlaylists.IsEnabled = true;
         }
+    }
+
+    private async Task<List<Channel>?> PreviousPlaylistChannels(SavedPlaylist playlist)
+    {
+        if (searchPlaylists.TryGetValue(playlist, out var pending) && pending.IsCompletedSuccessfully &&
+            pending.Result is { } loaded) return loaded.Channels;
+        if (!RemoteSource.IsUrl(playlist.Source)) return null;
+        var cache = RemoteSource.CachePath(playlist.Source, ".m3u8");
+        try { return await Task.Run(() => Playlist.Read(cache), lifetime.Token); }
+        catch { return null; }
+    }
+
+    private static string PlaylistChanges(List<Channel> previous, List<Channel> current)
+    {
+        static (string, string) Key(Channel c) => (c.Name, c.Group);
+        var counts = previous.GroupBy(Key).ToDictionary(group => group.Key, group => group.Count());
+        var added = 0;
+        foreach (var channel in current)
+        {
+            var key = Key(channel);
+            if (counts.GetValueOrDefault(key) > 0) counts[key]--;
+            else added++;
+        }
+        return $" · добавлено {added}, удалено {counts.Values.Sum()}";
     }
 
     private async Task<bool> ChangePlaylist(SavedPlaylist? previous, SavedPlaylist? replacement)
@@ -904,6 +977,12 @@ public partial class MainWindow : Window
         panel.Children.Add(bufferLabel);
         panel.Children.Add(buffer);
         panel.Children.Add(new TextBlock { Text = "0–60 с. Применяется при следующем открытии канала.", TextWrapping = TextWrapping.Wrap });
+        var autoRefresh = new CheckBox
+        {
+            Content = "Обновлять все плейлисты каждые 6 часов",
+            IsChecked = settings.AutoRefreshPlaylists, Foreground = Foreground, Margin = new Thickness(0, 12, 0, 0)
+        };
+        panel.Children.Add(autoRefresh);
         panel.Children.Add(updateButtons);
         panel.Children.Add(updateFeedback);
         var save = new Button { Content = "Сохранить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -917,6 +996,7 @@ public partial class MainWindow : Window
         save.Click += (_, _) =>
         {
             settings.LiveBufferSeconds = (int)buffer.Value;
+            settings.AutoRefreshPlaylists = autoRefresh.IsChecked == true;
             SaveSettings();
             dialog.Close();
         };
@@ -1138,7 +1218,7 @@ public partial class MainWindow : Window
         var channel = fullscreen ? playingChannel ?? selected : selected;
         if (channel is not null) PlayChannel(channel);
     }
-    private void PlayChannel(Channel channel, Programme? recording = null, double offsetSeconds = 0)
+    private void PlayChannel(Channel channel, Programme? recording = null, double offsetSeconds = 0, bool reconnecting = false)
     {
         if (player is null || vlc is null) return;
         try
@@ -1149,29 +1229,79 @@ public partial class MainWindow : Window
             using var media = new Media(vlc, segment is null ? channel.Stream : channel.ArchiveStream(segment, now));
             if (segment is null) media.AddOption($":network-caching={settings.LiveBufferSeconds * 1000}");
             else media.AddOption($":run-time={Math.Max(1, (int)(segment.Stop - segment.Start).TotalSeconds)}");
-            // Close the archive input before opening a fresh live session.
-            if (archiveProgramme is not null) player.Stop();
+            if (!reconnecting) SaveArchivePosition();
+            // Close the current input before reopening an archive or reconnecting.
+            if (archiveProgramme is not null || reconnecting) player.Stop();
             if (player.Play(media))
             {
                 archiveProgramme = recording;
                 archiveOffsetSeconds = offsetSeconds;
+                archiveProgressActive = recording is not null;
+                nextBookmarkSave = now.AddSeconds(15);
+                liveReconnectEnabled = recording is null;
+                playbackPaused = false;
+                if (!reconnecting) reconnectAttempts = 0;
+                ResetLiveProgress();
                 if (recording is null) archiveProgressTimer.Stop(); else archiveProgressTimer.Start();
                 if (recording is null) SetArchiveMode(false);
                 if (channels.Contains(channel)) detachedPlaybackSchedule = null;
                 playingChannel = channel;
-                if (detachedPlaybackSchedule is null)
+                if (!reconnecting && detachedPlaybackSchedule is null)
                 {
                     settings.ChannelName = channel.Name;
                     settings.ChannelGroup = channel.Group;
                     SaveSettings();
                 }
                 PlaybackState.Text = "Подключение…";
-                Status.Text = $"Воспроизведение: {channel.Name}";
+                Status.Text = reconnecting ? $"Переподключение: {channel.Name} ({reconnectAttempts}/3)…" :
+                    $"Воспроизведение: {channel.Name}";
                 UpdateGuide();
             }
             else Status.Text = "Не удалось начать воспроизведение.";
         }
         catch { Status.Text = "Не удалось открыть канал."; }
+    }
+
+    private void ResetLiveProgress()
+    {
+        lastLiveTime = lastLiveOutput = -1;
+        lastLiveProgress = Environment.TickCount64;
+        liveStableSince = 0;
+    }
+
+    private void CheckLivePlayback()
+    {
+        if (closed || !liveReconnectEnabled || playbackPaused || archiveProgramme is not null ||
+            playingChannel is not { } channel || player is null || player.State == VLCState.Paused) return;
+        var now = Environment.TickCount64;
+        var state = player.State;
+        var time = player.Time;
+        using var media = player.Media;
+        var stats = media?.Statistics;
+        var output = stats is { } counters ? (long)counters.DisplayedPictures + counters.PlayedAudioBuffers : -1;
+        if (state == VLCState.Playing && ((time >= 0 && time != lastLiveTime) || (output > 0 && output != lastLiveOutput)))
+        {
+            if (liveStableSince == 0) liveStableSince = now;
+            if (now - liveStableSince >= 30_000) reconnectAttempts = 0;
+            lastLiveTime = time;
+            lastLiveOutput = output;
+            lastLiveProgress = now;
+            return;
+        }
+        if (now - lastLiveProgress > 4_000) liveStableSince = 0;
+        var timeout = state is VLCState.Error or VLCState.Ended or VLCState.Stopped
+            ? 4_000 : Math.Max(20, settings.LiveBufferSeconds + 15) * 1000;
+        if (now - lastLiveProgress < timeout) return;
+        if (reconnectAttempts >= 3)
+        {
+            liveReconnectEnabled = false;
+            PlaybackState.Text = "Ошибка потока";
+            Status.Text = "Не удалось восстановить эфир после трёх попыток. Запустите канал повторно.";
+            return;
+        }
+        reconnectAttempts++;
+        ResetLiveProgress();
+        PlayChannel(channel, reconnecting: true);
     }
     private void ArchiveToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -1191,7 +1321,17 @@ public partial class MainWindow : Window
         { Status.Text = "Выберите передачу в архиве."; return; }
         if (!channel.CanReplay(programme, DateTimeOffset.UtcNow))
         { Status.Text = "Передача недоступна в архиве."; return; }
-        PlayChannel(channel, programme);
+        var key = ArchiveStreamKey(channel);
+        var bookmark = settings.ArchiveBookmarks.FirstOrDefault(item => item.StreamKey == key && item.Start == programme.Start);
+        var offset = bookmark is null ? 0 : programme.SeekPosition(bookmark.Seconds, 0, DateTimeOffset.UtcNow);
+        if (offset >= 30)
+        {
+            var resume = MessageBox.Show(this, $"Продолжить «{programme.Title}» с {TimeSpan.FromSeconds(offset):hh\\:mm\\:ss}?\n\n" +
+                "«Нет» — смотреть с начала.", "Продолжить просмотр", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (resume == MessageBoxResult.Cancel) return;
+            if (resume != MessageBoxResult.Yes) offset = 0;
+        }
+        PlayChannel(channel, programme, offset);
     }
     private void Archive_DoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -1216,7 +1356,34 @@ public partial class MainWindow : Window
         // Reopen at the provider timestamp: archive HLS streams may not support VLC seeking.
         PlayChannel(channel, programme, target);
     }
-    private void Pause_Click(object sender, RoutedEventArgs e) => player?.Pause();
+    private static string ArchiveStreamKey(Channel channel) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(channel.Stream.AbsoluteUri)));
+
+    private void SaveArchivePosition()
+    {
+        nextBookmarkSave = DateTimeOffset.UtcNow.AddSeconds(15);
+        if (!archiveProgressActive || archiveProgramme is not { } programme ||
+            playingChannel is not { } channel || player is null || player.Time <= 0) return;
+        var position = archiveOffsetSeconds + player.Time / 1000d;
+        if (position < 30) return;
+        var key = ArchiveStreamKey(channel);
+        var removed = settings.ArchiveBookmarks.RemoveAll(item => item.StreamKey == key && item.Start == programme.Start);
+        if ((programme.Stop - programme.Start).TotalSeconds - position > 20)
+        {
+            settings.ArchiveBookmarks.Insert(0, new ArchiveBookmark(key, programme.Start, position));
+            if (settings.ArchiveBookmarks.Count > 100) settings.ArchiveBookmarks.RemoveRange(100, settings.ArchiveBookmarks.Count - 100);
+        }
+        else if (removed == 0) return;
+        SaveSettings();
+    }
+
+    private void Pause_Click(object sender, RoutedEventArgs e)
+    {
+        if (player is null) return;
+        playbackPaused = !(playbackPaused || player.State == VLCState.Paused);
+        player.SetPause(playbackPaused);
+        ResetLiveProgress();
+    }
     private void Record_Click(object sender, RoutedEventArgs e)
     {
         if (streamRecording is not null) { StopRecording(); return; }
@@ -1278,11 +1445,20 @@ public partial class MainWindow : Window
         }
         catch { Status.Text = $"Не удалось завершить сохранение. Полученная часть записи: {recording.PartialPath}"; }
     }
-    private void Stop_Click(object sender, RoutedEventArgs e) { player?.Stop(); Status.Text = "Воспроизведение остановлено."; }
+    private void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        SaveArchivePosition();
+        liveReconnectEnabled = archiveProgressActive = playbackPaused = false;
+        archiveProgressTimer.Stop();
+        player?.Stop();
+        Status.Text = "Воспроизведение остановлено.";
+    }
     private void Volume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) { if (player is not null) player.Volume = (int)e.NewValue; }
     protected override void OnClosed(EventArgs e)
     {
+        SaveArchivePosition();
         closed = true;
+        liveTimer.Stop();
         archiveProgressTimer.Stop();
         StopRecording();
         lifetime.Cancel();

@@ -82,16 +82,18 @@ internal static class PlaylistChecks
             channels.SelectedItem = playingChannel;
             Check(settings.ActivePlaylistId == second.Id && channels.Items.Count == 2);
             File.WriteAllText(files[1], $"#EXTM3U url-tvg=\"{epgUrl}\"\n#EXTINF:-1 tvg-id=\"provider\",List refreshed\nhttps://example.invalid/new\n");
-            var refresh = type.GetMethod("RefreshActivePlaylist", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var refresh = type.GetMethod("RefreshPlaylists", BindingFlags.NonPublic | BindingFlags.Instance)!;
             var refreshFrame = new DispatcherFrame();
             window.Dispatcher.BeginInvoke(async () =>
             {
-                try { await (Task)refresh.Invoke(window, null)!; }
+                try { await (Task)refresh.Invoke(window, [true])!; }
                 finally { refreshFrame.Continue = false; }
             });
             Dispatcher.PushFrame(refreshFrame);
             Check(channels.Items.Cast<Channel>().Select(c => c.Stream.AbsolutePath).SequenceEqual(new[] { "/0", "/new" }));
             Check(ReferenceEquals(playing.GetValue(window), playingChannel) && search.Text == "List");
+            Check(((TextBlock)window.FindName("Status")).Text.Contains("First: 1 каналов · добавлено 0, удалено 0.") &&
+                ((TextBlock)window.FindName("Status")).Text.Contains("Second: 1 каналов · добавлено 1, удалено 1."));
             search.Clear();
             var edited = new SavedPlaylist { Id = second.Id, Name = "Renamed", Source = files[0] };
             Check(Change(second, edited));

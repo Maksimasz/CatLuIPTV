@@ -133,6 +133,7 @@
        </ContextMenu.Resources>
        <MenuItem x:Name="OpenPlaylist" Header="Плейлисты" Click="Playlists_Click"/>
        <MenuItem x:Name="RefreshPlaylist" Header="Обновить плейлист" Click="RefreshPlaylist_Click"/>
+       <MenuItem x:Name="RefreshAllPlaylists" Header="Обновить все плейлисты" Click="RefreshAllPlaylists_Click"/>
        <MenuItem x:Name="OpenEpg" Header="Открыть EPG">
         <MenuItem Header="С диска…" Click="OpenEpg_Click"/>
         <MenuItem Header="По ссылке…" Click="OpenEpgUrl_Click"/>

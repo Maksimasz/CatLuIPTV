@@ -44,14 +44,15 @@ internal static class Program
             Check(((StackPanel)Named("ArchiveSeekControls")).Visibility == Visibility.Collapsed, "Return to live hides archive seeking");
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
-            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 6 &&
-                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[5]), "Settings menu includes About Player");
+            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 7 &&
+                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[6]), "Settings menu includes About Player");
             Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
                 "Player settings are accessible and the update link is hidden until a new release is found");
             Check(ReferenceEquals(Named("OpenPlaylist"), sources.ContextMenu.Items[0]) &&
                 ReferenceEquals(Named("RefreshPlaylist"), sources.ContextMenu.Items[1]) &&
-                ReferenceEquals(Named("OpenEpg"), sources.ContextMenu.Items[2]) &&
-                ReferenceEquals(Named("RefreshEpg"), sources.ContextMenu.Items[3]), "Source actions are accessible in the menu");
+                ReferenceEquals(Named("RefreshAllPlaylists"), sources.ContextMenu.Items[2]) &&
+                ReferenceEquals(Named("OpenEpg"), sources.ContextMenu.Items[3]) &&
+                ReferenceEquals(Named("RefreshEpg"), sources.ContextMenu.Items[4]), "Source actions are accessible in the menu");
             sources.ContextMenu.IsOpen = false;
             Check(((MenuItem)Named("OpenPlaylist")).Header.ToString() == "Плейлисты" && ((MenuItem)Named("OpenEpg")).Items.Count == 2,
                 "Playlist management replaces the old M3U submenu");

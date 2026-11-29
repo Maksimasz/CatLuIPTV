@@ -9,6 +9,7 @@ namespace IptvPlayer;
 public sealed record FavoriteChannel(string Name, string Group);
 
 public enum PlaylistEpgStatus { Unknown, Missing, Connected, Cached, Unavailable }
+public sealed record ArchiveBookmark(string StreamKey, DateTimeOffset Start, double Seconds);
 
 public sealed class SavedPlaylist : INotifyPropertyChanged
 {
@@ -70,6 +71,8 @@ public sealed class PlayerSettings
     public HashSet<FavoriteChannel> Favorites { get; set; } = [];
     public string? SelectedGroup { get; set; }
     public bool FavoritesOnly { get; set; }
+    public bool AutoRefreshPlaylists { get; set; } = true;
+    public List<ArchiveBookmark> ArchiveBookmarks { get; set; } = [];
 
     public static PlayerSettings Read(string path)
     {
@@ -78,6 +81,7 @@ public sealed class PlayerSettings
             : new PlayerSettings();
         settings.Favorites ??= [];
         settings.Playlists ??= [];
+        settings.ArchiveBookmarks ??= [];
         // Migrate the previously configured playlist without exposing tokens in its name.
         if (settings.Playlists.Count == 0 && !string.IsNullOrWhiteSpace(settings.PlaylistPath))
             settings.Playlists.Add(new SavedPlaylist { Name = "Мой плейлист", Source = settings.PlaylistPath });
