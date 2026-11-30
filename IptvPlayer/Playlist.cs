@@ -17,7 +17,7 @@ public sealed class Channel : INotifyPropertyChanged
 
     public Uri ArchiveStream(Programme programme, DateTimeOffset now)
     {
-        if (!CanReplay(programme, now)) throw new InvalidOperationException("Передача недоступна в архиве.");
+        if (!CanReplay(programme, now)) throw new InvalidOperationException(Ui.Text("Передача недоступна в архиве."));
         var builder = new UriBuilder(Stream);
         if (FlussonicArchive)
         {
@@ -63,7 +63,7 @@ public sealed class Channel : INotifyPropertyChanged
         }
     }
     public string FavoriteGlyph => IsFavorite ? "★" : "☆";
-    public string GroupDisplay => Group.Length == 0 ? "Без группы" : Group;
+    public string GroupDisplay => Group.Length == 0 ? Ui.Text("Без группы") : Group;
     public event PropertyChangedEventHandler? PropertyChanged;
     // Не включаем адрес с возможными токенами в диагностическое представление.
     public override string ToString() => Name;
@@ -150,7 +150,7 @@ public static class Playlist
                 var name = comma >= 0 ? info[(comma + 1)..].Trim() : Attr("tvg-name");
                 var flussonic = Attr("catchup").Trim().ToLowerInvariant() is "fs" or "flussonic" or "flussonic-hls" or "flussonic-ts";
                 var archiveDays = int.TryParse(Attr(flussonic ? "catchup-days" : "tvg-rec"), out var days) ? Math.Clamp(days, 0, 365) : 0;
-                result.Add(new Channel { Name = string.IsNullOrWhiteSpace(name) ? "Канал без названия" : name,
+                result.Add(new Channel { Name = string.IsNullOrWhiteSpace(name) ? Ui.Text("Канал без названия") : name,
                     Stream = uri, ArchiveDays = archiveDays, FlussonicArchive = flussonic, TvgId = Attr("tvg-id"), TvgName = Attr("tvg-name"),
                     TvgCountry = Attr("tvg-country"), TvgLanguage = Attr("tvg-language"),
                     Group = string.IsNullOrWhiteSpace(Attr("group-title")) ? group : Attr("group-title").Trim() });

@@ -29,18 +29,18 @@ public sealed class AppUpdater
         var root = document.RootElement;
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) return null;
         var tag = root.GetProperty("tag_name").GetString() ?? "";
-        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version)) throw new InvalidDataException("Некорректная версия обновления.");
+        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var version)) throw new InvalidDataException(Ui.Text("Некорректная версия обновления."));
         if (Normalize(version) <= Normalize(current)) return null;
         version = Normalize(version);
         var file = $"CatLu-IPTV-{version.ToString(3)}-Setup-x64.exe";
         Uri Asset(string name)
         {
             var asset = root.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == name);
-            if (asset.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("В релизе отсутствует установщик или контрольная сумма.");
+            if (asset.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException(Ui.Text("В релизе отсутствует установщик или контрольная сумма."));
             var url = asset.GetProperty("browser_download_url").GetString();
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
                 !uri.AbsoluteUri.StartsWith(RepositoryUrl + "/releases/download/", StringComparison.Ordinal))
-                throw new InvalidDataException("Некорректный адрес обновления.");
+                throw new InvalidDataException(Ui.Text("Некорректный адрес обновления."));
             return uri;
         }
         return new AppRelease(version, file, Asset(file), Asset("SHA256SUMS.txt"));
@@ -55,7 +55,7 @@ public sealed class AppUpdater
         int read;
         while ((read = await stream.ReadAsync(buffer, cancellation)) > 0)
         {
-            if (data.Length + read > limit) throw new InvalidDataException("Ответ сервера слишком большой.");
+            if (data.Length + read > limit) throw new InvalidDataException(Ui.Text("Ответ сервера слишком большой."));
             data.Write(buffer, 0, read);
         }
         return data.ToArray();
@@ -66,7 +66,7 @@ public sealed class AppUpdater
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var response = await Get(new Uri("https://api.github.com/repos/Maksimasz/CatLuIPTV/releases/latest"), timeout.Token);
-        if (response.StatusCode == HttpStatusCode.NotFound) throw new InvalidDataException("Источник обновлений недоступен (GitHub 404).");
+        if (response.StatusCode == HttpStatusCode.NotFound) throw new InvalidDataException(Ui.Text("Источник обновлений недоступен (GitHub 404)."));
         return ParseRelease(System.Text.Encoding.UTF8.GetString(await ReadLimited(response, 1024 * 1024, timeout.Token)), current);
     }
 
@@ -79,7 +79,7 @@ public sealed class AppUpdater
         var expected = manifest.Split('\n').Select(line => line.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .FirstOrDefault(parts => parts.Length == 2 && parts[1].TrimStart('*') == release.FileName)?[0];
         if (expected is null || expected.Length != 64 || !expected.All(Uri.IsHexDigit))
-            throw new InvalidDataException("Не найдена контрольная сумма установщика.");
+            throw new InvalidDataException(Ui.Text("Не найдена контрольная сумма установщика."));
         Directory.CreateDirectory(directory);
         var destination = Path.Combine(directory, release.FileName);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".download";
@@ -94,13 +94,13 @@ public sealed class AppUpdater
                 while ((read = await input.ReadAsync(buffer, timeout.Token)) > 0)
                 {
                     size += read;
-                    if (size > 512L * 1024 * 1024) throw new InvalidDataException("Установщик слишком большой.");
+                    if (size > 512L * 1024 * 1024) throw new InvalidDataException(Ui.Text("Установщик слишком большой."));
                     await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
                 }
             }
             await using var downloaded = File.OpenRead(temporary);
             var hash = Convert.ToHexString(await SHA256.HashDataAsync(downloaded, timeout.Token));
-            if (!hash.Equals(expected, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Контрольная сумма не совпала. Установка отменена.");
+            if (!hash.Equals(expected, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(Ui.Text("Контрольная сумма не совпала. Установка отменена."));
             downloaded.Close();
             File.Move(temporary, destination, overwrite: true);
             return destination;

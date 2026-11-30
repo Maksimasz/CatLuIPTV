@@ -17,7 +17,7 @@ public sealed record Programme(DateTimeOffset Start, DateTimeOffset Stop, string
         get
         {
             var minutes = (int)(Stop - Start).TotalMinutes;
-            return minutes < 60 ? $"{minutes} мин" : minutes % 60 == 0 ? $"{minutes / 60} ч" : $"{minutes / 60} ч {minutes % 60} мин";
+            return minutes < 60 ? Ui.Format($"{minutes} мин") : minutes % 60 == 0 ? Ui.Format($"{minutes / 60} ч") : Ui.Format($"{minutes / 60} ч {minutes % 60} мин");
         }
     }
     public double Progress => Stop <= Start ? 0 : Math.Clamp((DateTimeOffset.UtcNow - Start).TotalSeconds / (Stop - Start).TotalSeconds * 100, 0, 100);
@@ -69,7 +69,7 @@ public sealed class Epg
                 epg.ids.Add(id);
                 if (IsPlaceholderTitle((string?)element.Element("title"))) continue;
                 if (!epg.programmes.TryGetValue(id, out var list)) epg.programmes[id] = list = [];
-                list.Add(new Programme(start, stop, (string?)element.Element("title") ?? "Без названия"));
+                list.Add(new Programme(start, stop, (string?)element.Element("title") ?? Ui.Text("Без названия")));
             }
         }
         foreach (var list in epg.programmes.Values)
@@ -308,7 +308,7 @@ public sealed class Epg
     public bool HasRussianSchedule(string id)
     {
         var upcoming = Upcoming(id).ToList();
-        return upcoming.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Title, @"[А-Яа-яЁё]") && p.Title != "Без названия") &&
+        return upcoming.Any(p => System.Text.RegularExpressions.Regex.IsMatch(p.Title, @"[А-Яа-яЁё]") && p.Title != Ui.Text("Без названия")) &&
             upcoming.All(p => !System.Text.RegularExpressions.Regex.IsMatch(p.Title, @"[֐-׿ієїґІЄЇҐ]"));
     }
 

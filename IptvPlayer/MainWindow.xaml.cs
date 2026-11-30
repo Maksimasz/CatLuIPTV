@@ -117,20 +117,20 @@ public partial class MainWindow : Window
             Video.MediaPlayer = player;
             player.Playing += (_, _) =>
             {
-                SetPlaybackState("В эфире");
+                SetPlaybackState(Ui.Text("В эфире"));
                 _ = Dispatcher.BeginInvoke(RememberCurrentView);
             };
-            player.Paused += (_, _) => SetPlaybackState("Пауза");
-            player.Stopped += (_, _) => SetPlaybackState("Остановлено");
-            player.EndReached += (_, _) => SetPlaybackState("Завершено");
+            player.Paused += (_, _) => SetPlaybackState(Ui.Text("Пауза"));
+            player.Stopped += (_, _) => SetPlaybackState(Ui.Text("Остановлено"));
+            player.EndReached += (_, _) => SetPlaybackState(Ui.Text("Завершено"));
             player.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
             {
                 if (closed) return;
-                PlaybackState.Text = "Ошибка потока";
-                Status.Text = "Ошибка потока: проверьте доступность канала и подключение.";
+                PlaybackState.Text = Ui.Text("Ошибка потока");
+                Status.Text = Ui.Text("Ошибка потока: проверьте доступность канала и подключение.");
             });
         }
-        catch { Status.Text = "Не удалось загрузить LibVLC. Проверьте комплект файлов приложения (Windows x64)."; }
+        catch { Status.Text = Ui.Text("Не удалось загрузить LibVLC. Проверьте комплект файлов приложения (Windows x64)."); }
         timer.Tick += async (_, _) =>
         {
             UpdateGuide();
@@ -151,14 +151,14 @@ public partial class MainWindow : Window
         try
         {
             try { Directory.CreateDirectory(AppPaths.ResourcesDirectory); settings = PlayerSettings.Read(SettingsPath); }
-            catch { errors.Add("Настройки повреждены или недоступны; используются стандартные пути."); }
+            catch { errors.Add(Ui.Text("Настройки повреждены или недоступны; используются стандартные пути.")); }
             ApplyVideoClockSettings();
             RefreshPlaylistSelector();
             _ = CheckAppUpdates(false);
-            Status.Text = "Загрузка сохранённых файлов…";
+            Status.Text = Ui.Text("Загрузка сохранённых файлов…");
             bool playlistLoaded = false;
             if (!string.IsNullOrEmpty(settings.PlaylistPath) && !(playlistLoaded = await LoadPlaylist(settings.PlaylistPath)))
-                errors.Add("Плейлист недоступен или пуст. Выберите его через «Открыть M3U…».");
+                errors.Add(Ui.Text("Плейлист недоступен или пуст. Выберите его через «Открыть M3U…»."));
             if (playlistLoaded && !closed)
             {
                 var lastChannel = channels.FirstOrDefault(c => c.Name == settings.ChannelName &&
@@ -173,10 +173,10 @@ public partial class MainWindow : Window
                 if (File.Exists(cachedPath))
                 {
                     if (!await LoadEpg(source, useCacheOnly: true))
-                        errors.Add("Сохранённый EPG не прочитан.");
+                        errors.Add(Ui.Text("Сохранённый EPG не прочитан."));
                 }
                 else if (!remote)
-                    errors.Add("Файл EPG не найден.");
+                    errors.Add(Ui.Text("Файл EPG не найден."));
             }
             if (!closed) await LoadDefaultEpg();
             if (!closed) await LoadIsraelEpg();
@@ -192,7 +192,7 @@ public partial class MainWindow : Window
             if (!closed)
             {
                 OpenPlaylist.IsEnabled = OpenEpg.IsEnabled = RefreshEpg.IsEnabled = true;
-                Status.Text = errors.Count > 0 ? string.Join(" ", errors) : playingChannel is not null ? $"Воспроизводится: {playingChannel.Name}" : $"Загружено каналов: {channels.Count}. Для просмотра нажмите «Воспроизвести».";
+                Status.Text = errors.Count > 0 ? string.Join(" ", errors) : playingChannel is not null ? Ui.Format($"Воспроизводится: {playingChannel.Name}") : Ui.Format($"Загружено каналов: {channels.Count}. Для просмотра нажмите «Воспроизвести».");
             }
         }
         if (!closed)
@@ -360,13 +360,13 @@ public partial class MainWindow : Window
         if (closed || active?.BackupEpgSource is not { } url) return;
         if (url == playlistEpgUrl)
         {
-            active.BackupEpgState = "совпадает с источником поставщика";
+            active.BackupEpgState = Ui.Text("совпадает с источником поставщика");
             return;
         }
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         playlistBackupUpdate = cancellation;
         var token = cancellation.Token;
-        active.BackupEpgState = "проверяем";
+        active.BackupEpgState = Ui.Text("проверяем");
         void Apply(Epg guide)
         {
             if (closed || token.IsCancellationRequested || active.Id != settings.ActivePlaylistId || active.BackupEpgSource != url) return;
@@ -400,8 +400,8 @@ public partial class MainWindow : Window
             if (playlistBackupUpdate == cancellation)
             {
                 playlistBackupUpdate = null;
-                if (!token.IsCancellationRequested) active.BackupEpgState = playlistBackupEpg is null ? "недоступен" : "подключён";
-                else if (active.BackupEpgState == "проверяем") active.BackupEpgState = null;
+                if (!token.IsCancellationRequested) active.BackupEpgState = playlistBackupEpg is null ? Ui.Text("недоступен") : Ui.Text("подключён");
+                else if (active.BackupEpgState == Ui.Text("проверяем")) active.BackupEpgState = null;
             }
         }
     }
@@ -442,9 +442,9 @@ public partial class MainWindow : Window
                 foreach (var channel in channels)
                     channel.IsFavorite = settings.Favorites.Contains(new FavoriteChannel(channel.Name, channel.Group));
                 if (!keepSearch) Search.Clear();
-                var groups = new List<GroupChoice> { new(null, "Все группы") };
+                var groups = new List<GroupChoice> { new(null, Ui.Text("Все группы")) };
                 groups.AddRange(channels.Select(c => c.Group).Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Select(g => new GroupChoice(g, g.Length == 0 ? "Без группы" : g)));
+                    .Select(g => new GroupChoice(g, g.Length == 0 ? Ui.Text("Без группы") : g)));
                 Groups.ItemsSource = groups;
                 Groups.SelectedItem = settings.FavoritesOnly ? groups[0] : groups.FirstOrDefault(g => g.Value == settings.SelectedGroup) ?? groups[0];
                 Groups.IsEnabled = !settings.FavoritesOnly;
@@ -494,11 +494,19 @@ public partial class MainWindow : Window
         catch { return false; }
     }
 
-    private void SaveSettings()
+    private bool SaveSettings(bool explicitChange = false)
     {
-        if (restoring || closed) return;
-        try { settings.Save(SettingsPath); }
-        catch { Status.Text += " Не удалось сохранить настройки; выбор может не восстановиться при следующем запуске."; }
+        if (closed || (restoring && !explicitChange)) return false;
+        try
+        {
+            settings.Save(SettingsPath);
+            return true;
+        }
+        catch
+        {
+            Status.Text += Ui.Text(" Не удалось сохранить настройки; выбор может не восстановиться при следующем запуске.");
+            return false;
+        }
     }
 
     private void RefreshPlaylistSelector()
@@ -545,10 +553,10 @@ public partial class MainWindow : Window
         settings.ActivePlaylistId = selected.Id;
         settings.PlaylistPath = selected.Source;
         ClearPlaylistChannels();
-        Status.Text = "Загрузка плейлиста: " + selected.Name;
+        Status.Text = Ui.Text("Загрузка плейлиста: ") + selected.Name;
         var loaded = await LoadPlaylist(selected.Source);
         if (settings.ActivePlaylistId != selected.Id || closed) return;
-        Status.Text = loaded ? $"{selected.Name}: {channels.Count} каналов." : "Не удалось загрузить выбранный плейлист.";
+        Status.Text = loaded ? Ui.Format($"{selected.Name}: {channels.Count} каналов.") : Ui.Text("Не удалось загрузить выбранный плейлист.");
         SaveSettings();
     }
 
@@ -572,7 +580,7 @@ public partial class MainWindow : Window
         if (targets.Length == 0)
         {
             if (all) nextPlaylistRefresh = DateTimeOffset.UtcNow.AddHours(6);
-            Status.Text = "Выберите плейлист для обновления.";
+            Status.Text = Ui.Text("Выберите плейлист для обновления.");
             return;
         }
         refreshingPlaylists = true;
@@ -584,7 +592,7 @@ public partial class MainWindow : Window
             {
                 if (closed) return;
                 if (!settings.Playlists.Contains(playlist)) continue;
-                Status.Text = $"Обновление плейлиста «{playlist.Name}»…";
+                Status.Text = Ui.Format($"Обновление плейлиста «{playlist.Name}»…");
                 try
                 {
                     var version = playlistLoadVersion;
@@ -607,11 +615,11 @@ public partial class MainWindow : Window
                         if (!string.IsNullOrWhiteSpace(Search.Text)) FilterChannels();
                     }
                     var changes = before is null ? "" : PlaylistChanges(before, loaded.Channels);
-                    messages.Add($"{playlist.Name}: {loaded.Channels.Count} каналов{changes}.");
+                    messages.Add(Ui.Format($"{playlist.Name}: {loaded.Channels.Count} каналов{changes}."));
                 }
                 catch when (!closed)
                 {
-                    messages.Add($"{playlist.Name}: обновить не удалось. Сохранённый список оставлен.");
+                    messages.Add(Ui.Format($"{playlist.Name}: обновить не удалось. Сохранённый список оставлен."));
                 }
             }
             SaveSettings();
@@ -647,7 +655,7 @@ public partial class MainWindow : Window
             if (counts.GetValueOrDefault(key) > 0) counts[key]--;
             else added++;
         }
-        return $" · добавлено {added}, удалено {counts.Values.Sum()}";
+        return Ui.Format($" · добавлено {added}, удалено {counts.Values.Sum()}");
     }
 
     private async Task<bool> ChangePlaylist(SavedPlaylist? previous, SavedPlaylist? replacement)
@@ -659,19 +667,19 @@ public partial class MainWindow : Window
             catch (System.Net.Http.HttpRequestException error)
             {
                 throw new InvalidOperationException(error.StatusCode is { } code
-                    ? $"Сервер плейлиста вернул HTTP {(int)code}. Проверьте доступ к подписке."
+                    ? Ui.Format($"Сервер плейлиста вернул HTTP {(int)code}. Проверьте доступ к подписке.")
                     : error.HttpRequestError switch
                     {
-                        System.Net.Http.HttpRequestError.NameResolutionError => "Не удалось определить адрес сервера (DNS).",
-                        System.Net.Http.HttpRequestError.SecureConnectionError => "Не удалось установить защищённое соединение с сервером (TLS).",
-                        System.Net.Http.HttpRequestError.ProxyTunnelError => "Ошибка подключения через системный прокси.",
-                        _ => $"Ошибка подключения к серверу: {error.HttpRequestError}" +
+                        System.Net.Http.HttpRequestError.NameResolutionError => Ui.Text("Не удалось определить адрес сервера (DNS)."),
+                        System.Net.Http.HttpRequestError.SecureConnectionError => Ui.Text("Не удалось установить защищённое соединение с сервером (TLS)."),
+                        System.Net.Http.HttpRequestError.ProxyTunnelError => Ui.Text("Ошибка подключения через системный прокси."),
+                        _ => Ui.Format($"Ошибка подключения к серверу: {error.HttpRequestError}") +
                             (error.InnerException is System.Net.Sockets.SocketException socket ? $" ({socket.SocketErrorCode})." : ".")
                     });
             }
-            catch (OperationCanceledException) { throw new InvalidOperationException("Сервер плейлиста не ответил вовремя. Попробуйте ещё раз."); }
+            catch (OperationCanceledException) { throw new InvalidOperationException(Ui.Text("Сервер плейлиста не ответил вовремя. Попробуйте ещё раз.")); }
             catch (InvalidDataException error) { throw new InvalidOperationException(error.Message); }
-            catch { throw new InvalidOperationException("Не удалось прочитать плейлист. Проверьте файл или ссылку."); }
+            catch { throw new InvalidOperationException(Ui.Text("Не удалось прочитать плейлист. Проверьте файл или ссылку.")); }
             if (prepared.Channels.Count == 0 || closed) return false;
         }
         var wasActive = previous?.Id == settings.ActivePlaylistId;
@@ -705,39 +713,39 @@ public partial class MainWindow : Window
             Background = owner.Background, Foreground = owner.Foreground, Padding = new Thickness(8),
             Margin = new Thickness(0, 4, 0, 12)
         };
-        System.Windows.Automation.AutomationProperties.SetName(address, "Ссылка на XMLTV");
-        var linkMode = new RadioButton { Content = "По ссылке", IsChecked = true, Foreground = owner.Foreground };
-        var fileMode = new RadioButton { Content = "С диска", Foreground = owner.Foreground, Margin = new Thickness(16, 0, 0, 0) };
+        System.Windows.Automation.AutomationProperties.SetName(address, Ui.Text("Ссылка на XMLTV"));
+        var linkMode = new RadioButton { Content = Ui.Text("По ссылке"), IsChecked = true, Foreground = owner.Foreground };
+        var fileMode = new RadioButton { Content = Ui.Text("С диска"), Foreground = owner.Foreground, Margin = new Thickness(16, 0, 0, 0) };
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         modes.Children.Add(linkMode);
         modes.Children.Add(fileMode);
-        var addressLabel = new TextBlock { Text = "Ссылка на XMLTV" };
+        var addressLabel = new TextBlock { Text = Ui.Text("Ссылка на XMLTV") };
         var browse = new Button
         {
-            Content = "Выбрать файл…", HorizontalAlignment = HorizontalAlignment.Left,
+            Content = Ui.Text("Выбрать файл…"), HorizontalAlignment = HorizontalAlignment.Left,
             Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12)
         };
         var playlists = new ComboBox { Foreground = owner.Foreground, Margin = new Thickness(0, 4, 0, 12) };
-        playlists.Items.Add(new ComboBoxItem { Content = "Без привязки · общий EPG" });
+        playlists.Items.Add(new ComboBoxItem { Content = Ui.Text("Без привязки · общий EPG") });
         foreach (var playlist in settings.Playlists)
             playlists.Items.Add(new ComboBoxItem { Content = playlist.Name, Tag = playlist });
         playlists.SelectedIndex = 0;
-        System.Windows.Automation.AutomationProperties.SetName(playlists, "Плейлист (необязательно)");
+        System.Windows.Automation.AutomationProperties.SetName(playlists, Ui.Text("Плейлист (необязательно)"));
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var add = new Button { Content = "Добавить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left,
+        var add = new Button { Content = Ui.Text("Добавить"), IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 12, 0, 0) };
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(modes);
         panel.Children.Add(addressLabel);
         panel.Children.Add(address);
         panel.Children.Add(browse);
-        panel.Children.Add(new TextBlock { Text = "Плейлист (необязательно)" });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Плейлист (необязательно)") });
         panel.Children.Add(playlists);
         panel.Children.Add(feedback);
         panel.Children.Add(add);
         var dialog = new Window
         {
-            Title = "Добавить новый источник EPG", Owner = owner, Width = 490, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("Добавить новый источник EPG"), Owner = owner, Width = 490, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
             Content = panel, ShowInTaskbar = false
@@ -748,7 +756,7 @@ public partial class MainWindow : Window
         {
             lastLink = address.Text;
             address.Text = lastFile;
-            addressLabel.Text = "Путь к файлу XMLTV";
+            addressLabel.Text = Ui.Text("Путь к файлу XMLTV");
             System.Windows.Automation.AutomationProperties.SetName(address, addressLabel.Text);
             browse.Visibility = Visibility.Visible;
             feedback.Text = "";
@@ -757,7 +765,7 @@ public partial class MainWindow : Window
         {
             lastFile = address.Text;
             address.Text = lastLink;
-            addressLabel.Text = "Ссылка на XMLTV";
+            addressLabel.Text = Ui.Text("Ссылка на XMLTV");
             System.Windows.Automation.AutomationProperties.SetName(address, addressLabel.Text);
             browse.Visibility = Visibility.Collapsed;
             feedback.Text = "";
@@ -774,7 +782,7 @@ public partial class MainWindow : Window
             var fromFile = fileMode.IsChecked == true;
             if (fromFile ? !File.Exists(source) : !RemoteSource.IsUrl(source))
             {
-                feedback.Text = fromFile ? "Выберите существующий файл XMLTV." : "Укажите ссылку HTTP или HTTPS на XMLTV.";
+                feedback.Text = fromFile ? Ui.Text("Выберите существующий файл XMLTV.") : Ui.Text("Укажите ссылку HTTP или HTTPS на XMLTV.");
                 return;
             }
             var playlist = (playlists.SelectedItem as ComboBoxItem)?.Tag as SavedPlaylist;
@@ -796,46 +804,46 @@ public partial class MainWindow : Window
 
     private Window CreatePlaylistEpgSourcesDialog(Window owner, SavedPlaylist? initial)
     {
-        var all = new ComboBoxItem { Content = "Общий EPG для всех плейлистов" };
+        var all = new ComboBoxItem { Content = Ui.Text("Общий EPG для всех плейлистов") };
         var playlists = new ComboBox { Foreground = owner.Foreground, Margin = new Thickness(0, 4, 0, 12) };
         playlists.Items.Add(all);
         foreach (var playlist in settings.Playlists)
             playlists.Items.Add(new ComboBoxItem { Content = playlist.Name, Tag = playlist });
         SavedPlaylist? SelectedPlaylist() => (playlists.SelectedItem as ComboBoxItem)?.Tag as SavedPlaylist;
         var choices = new ListBox { Height = 128, Margin = new Thickness(0, 4, 0, 12) };
-        System.Windows.Automation.AutomationProperties.SetName(choices, "Доступные резервные источники EPG");
+        System.Windows.Automation.AutomationProperties.SetName(choices, Ui.Text("Доступные резервные источники EPG"));
         var sourceInput = new TextBox { Background = owner.Background, Foreground = owner.Foreground, Padding = new Thickness(8),
             Margin = new Thickness(0, 4, 0, 12) };
-        System.Windows.Automation.AutomationProperties.SetName(sourceInput, "Ссылка или путь к XMLTV");
+        System.Windows.Automation.AutomationProperties.SetName(sourceInput, Ui.Text("Ссылка или путь к XMLTV"));
         var provider = new TextBox { IsReadOnly = true, Background = owner.Background, Foreground = owner.Foreground,
             Padding = new Thickness(8), Margin = new Thickness(0, 4, 0, 12) };
-        System.Windows.Automation.AutomationProperties.SetName(provider, "Ссылка на EPG поставщика");
+        System.Windows.Automation.AutomationProperties.SetName(provider, Ui.Text("Ссылка на EPG поставщика"));
         provider.SetBinding(TextBox.TextProperty, new System.Windows.Data.Binding($"SelectedItem.Tag.{nameof(SavedPlaylist.ProviderEpgDisplay)}")
         {
             Source = playlists, Mode = System.Windows.Data.BindingMode.OneWay, TargetNullValue = "—", FallbackValue = "—"
         });
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var save = new Button { Content = "Подключить EPG", IsDefault = true };
-        var clear = new Button { Content = "Снять привязку", Margin = new Thickness(8, 0, 0, 0) };
-        var browse = new Button { Content = "Выбрать файл…", Margin = new Thickness(8, 0, 0, 0) };
+        var save = new Button { Content = Ui.Text("Подключить EPG"), IsDefault = true };
+        var clear = new Button { Content = Ui.Text("Снять привязку"), Margin = new Thickness(8, 0, 0, 0) };
+        var browse = new Button { Content = Ui.Text("Выбрать файл…"), Margin = new Thickness(8, 0, 0, 0) };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         actions.Children.Add(save);
         actions.Children.Add(clear);
         actions.Children.Add(browse);
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(new TextBlock { Text = "Подключить к" });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Подключить к") });
         panel.Children.Add(playlists);
-        panel.Children.Add(new TextBlock { Text = "Ссылка на EPG поставщика" });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Ссылка на EPG поставщика") });
         panel.Children.Add(provider);
-        panel.Children.Add(new TextBlock { Text = "Доступные источники" });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Доступные источники") });
         panel.Children.Add(choices);
-        panel.Children.Add(new TextBlock { Text = "Ссылка или путь к XMLTV" });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Ссылка или путь к XMLTV") });
         panel.Children.Add(sourceInput);
         panel.Children.Add(status);
         panel.Children.Add(actions);
         var dialog = new Window
         {
-            Title = "Управление EPG", Owner = owner, Width = 560, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("Управление EPG"), Owner = owner, Width = 560, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
             Content = panel, ShowInTaskbar = false
@@ -852,14 +860,14 @@ public partial class MainWindow : Window
             var configured = selected is null ? settings.EpgPath : selected.BackupEpgSource;
             choices.SelectedItem = configured;
             sourceInput.Text = configured ?? "";
-            status.Text = selected?.EpgSourceText ?? "Общий источник заполняет пропуски в расписании плейлистов.";
+            status.Text = selected?.EpgSourceText ?? Ui.Text("Общий источник заполняет пропуски в расписании плейлистов.");
             clear.IsEnabled = selected?.BackupEpgSource is not null;
         }
         void Apply(string? source)
         {
             if (source is not null && !RemoteSource.IsUrl(source) && !File.Exists(source))
             {
-                status.Text = "Укажите ссылку HTTP/HTTPS или выберите существующий файл XMLTV.";
+                status.Text = Ui.Text("Укажите ссылку HTTP/HTTPS или выберите существующий файл XMLTV.");
                 return;
             }
             if (SelectedPlaylist() is not { } playlist)
@@ -909,20 +917,20 @@ public partial class MainWindow : Window
         if (restoring) epgChosenDuringRestore = true;
         epgUpdateCancellation?.Cancel();
         OpenEpg.IsEnabled = RefreshEpg.IsEnabled = false;
-        Status.Text = "Чтение программы передач…";
+        Status.Text = Ui.Text("Чтение программы передач…");
         var previous = settings.EpgPath;
         try
         {
-            if (!await LoadEpg(source)) { Status.Text = "Не удалось загрузить EPG. Проверьте файл или ссылку на XMLTV (XML или GZ)."; return; }
+            if (!await LoadEpg(source)) { Status.Text = Ui.Text("Не удалось загрузить EPG. Проверьте файл или ссылку на XMLTV (XML или GZ)."); return; }
             foreach (var address in new[] { previous, source })
                 if (address is not null && address != EpgUpdater.TargetPath && !settings.SharedEpgSources.Contains(address))
                     settings.SharedEpgSources.Add(address);
             await LoadDefaultEpg();
             if (closed) return;
-            Status.Text = $"EPG загружен. Сопоставлено каналов: {channels.Count(c => epg?.Match(c) is not null)} из {channels.Count}.";
+            Status.Text = Ui.Format($"EPG загружен. Сопоставлено каналов: {channels.Count(c => epg?.Match(c) is not null)} из {channels.Count}.");
             SaveSettings();
         }
-        catch { Status.Text = "Не удалось прочитать EPG. Проверьте формат XMLTV и целостность архива."; }
+        catch { Status.Text = Ui.Text("Не удалось прочитать EPG. Проверьте формат XMLTV и целостность архива."); }
         finally { if (!closed) OpenEpg.IsEnabled = RefreshEpg.IsEnabled = true; }
     }
 
@@ -933,7 +941,7 @@ public partial class MainWindow : Window
         if (closed) return;
         if (updatingEpg)
         {
-            Status.Text = "Обновление EPG уже выполняется.";
+            Status.Text = Ui.Text("Обновление EPG уже выполняется.");
             return;
         }
         updatingEpg = true;
@@ -955,10 +963,10 @@ public partial class MainWindow : Window
                     ? RemoteSource.CachePath(mainUrl, ".xml.gz") : EpgUpdater.TargetPath;
                 var (path, url, name, cachedPath, loaded) = source switch
                 {
-                    "default" => (EpgUpdater.TargetPath, EpgUpdater.DefaultUrl, "Резервный EPG.ONE", EpgUpdater.TargetPath, defaultEpg is not null),
-                    "israel" => (EpgUpdater.IsraelPath, EpgUpdater.IsraelUrl, "Израиль",
+                    "default" => (EpgUpdater.TargetPath, EpgUpdater.DefaultUrl, Ui.Text("Резервный EPG.ONE"), EpgUpdater.TargetPath, defaultEpg is not null),
+                    "israel" => (EpgUpdater.IsraelPath, EpgUpdater.IsraelUrl, Ui.Text("Израиль"),
                         File.Exists(EpgUpdater.IsraelPath) ? EpgUpdater.IsraelPath : Path.Combine(AppPaths.ResourcesDirectory, "epg-il.xml"), israelEpg is not null),
-                    "regional" => (EpgUpdater.RegionalPath, EpgUpdater.RegionalUrl, "Дополнительный EPG",
+                    "regional" => (EpgUpdater.RegionalPath, EpgUpdater.RegionalUrl, Ui.Text("Дополнительный EPG"),
                         File.Exists(EpgUpdater.RegionalPath) ? EpgUpdater.RegionalPath : Path.Combine(AppPaths.ResourcesDirectory, "epg-zahaujlugl.xml"), regionalEpg is not null),
                     "bcu" => (EpgUpdater.BcuPath, EpgUpdater.BcuUrl, "BCU Media",
                         File.Exists(EpgUpdater.BcuPath) ? EpgUpdater.BcuPath : Path.Combine(AppPaths.ResourcesDirectory, "epg (1).xml.gz"), bcuEpg is not null),
@@ -966,12 +974,12 @@ public partial class MainWindow : Window
                         File.Exists(EpgUpdater.IptvxPath) ? EpgUpdater.IptvxPath : Path.Combine(AppPaths.ResourcesDirectory, "epg (2).xml.gz"), iptvxEpg is not null),
                     "tvteam" => (EpgUpdater.TvteamPath, EpgUpdater.TvteamUrl, "TVTeam",
                         File.Exists(EpgUpdater.TvteamPath) ? EpgUpdater.TvteamPath : Path.Combine(AppPaths.ResourcesDirectory, "7.2.xml"), tvteamEpg is not null),
-                    _ => (mainPath, mainUrl, "Основной EPG", mainPath, primaryEpgLoaded)
+                    _ => (mainPath, mainUrl, Ui.Text("Основной EPG"), mainPath, primaryEpgLoaded)
                 };
                 if (staleOnly && loaded && !EpgUpdater.NeedsUpdate(cachedPath, DateTimeOffset.UtcNow)) continue;
                 try
                 {
-                    progress.Report($"Обновление: {name}…");
+                    progress.Report(Ui.Format($"Обновление: {name}…"));
                     var result = await EpgUpdater.UpdateAsync(path, progress, cancellation.Token, url);
                     if (closed || cancellation.IsCancellationRequested) return;
                     if (source == "default") defaultEpg = result.Guide;
@@ -989,11 +997,11 @@ public partial class MainWindow : Window
                     }
                     AttachSupplementalEpg();
                     UpdateGuide();
-                    messages.Add($"{name}: обновлено ({result.Count:N0} передач).");
+                    messages.Add(Ui.Format($"{name}: обновлено ({result.Count:N0} передач)."));
                     SaveSettings();
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return; }
-                catch { messages.Add($"{name}: обновить не удалось; используется сохранённая программа, если она доступна."); }
+                catch { messages.Add(Ui.Format($"{name}: обновить не удалось; используется сохранённая программа, если она доступна.")); }
             }
         }
         finally
@@ -1102,10 +1110,10 @@ public partial class MainWindow : Window
         var pending = searching && searchPlaylists.Values.Any(task => !task.IsCompleted);
         var unavailable = searching ? settings.Playlists.Count(p => searchPlaylists.TryGetValue(p, out var task) &&
             task.IsCompletedSuccessfully && task.Result is null) : 0;
-        ChannelCount.Text = searching ? $"Найдено: {visible.Count}" +
-            (pending ? " · Загружаем плейлисты…" : unavailable > 0 ? $" · Недоступно плейлистов: {unavailable}" : "")
-            : $"Показано: {visible.Count} из {channels.Count}";
-        ChannelsEmpty.Text = searching ? "Каналы не найдены во всех доступных плейлистах." : "Каналы не найдены. Измените группу или фильтры.";
+        ChannelCount.Text = searching ? Ui.Format($"Найдено: {visible.Count}") +
+            (pending ? Ui.Text(" · Загружаем плейлисты…") : unavailable > 0 ? Ui.Format($" · Недоступно плейлистов: {unavailable}") : "")
+            : Ui.Format($"Показано: {visible.Count} из {channels.Count}");
+        ChannelsEmpty.Text = searching ? Ui.Text("Каналы не найдены во всех доступных плейлистах.") : Ui.Text("Каналы не найдены. Измените группу или фильтры.");
         ChannelsEmpty.Visibility = visible.Count == 0 && !pending ? Visibility.Visible : Visibility.Collapsed;
     }
     private void Favorite_Click(object sender, RoutedEventArgs e)
@@ -1159,14 +1167,14 @@ public partial class MainWindow : Window
             ArchiveToggle.IsEnabled = false;
             ArchiveHint.Text = "";
             Guide.ItemsSource = null;
-            GuideTitle.Text = "Выберите канал";
-            GuideEmpty.Text = "Откройте список кнопкой «Каналы».";
+            GuideTitle.Text = Ui.Text("Выберите канал");
+            GuideEmpty.Text = Ui.Text("Откройте список кнопкой «Каналы».");
             GuideEmpty.Visibility = Visibility.Visible;
             return;
         }
         GuideTitle.Text = channel.Name;
         ArchiveToggle.IsEnabled = channel.HasArchive;
-        ArchiveHint.Text = channel.HasArchive ? $"Архив до {channel.ArchiveDays} дн." : "У канала нет архива.";
+        ArchiveHint.Text = channel.HasArchive ? Ui.Format($"Архив до {channel.ArchiveDays} дн.") : Ui.Text("У канала нет архива.");
         if (archiveGuideChannel != channel)
         {
             archiveGuideChannel = channel;
@@ -1181,30 +1189,30 @@ public partial class MainWindow : Window
             var entries = archiveId is null || ArchiveDate.SelectedItem is not ArchiveDay day ? []
                 : epg!.Archive(archiveId, channel, day.Date, DateTimeOffset.UtcNow).ToList();
             Guide.ItemsSource = entries;
-            GuideEmpty.Text = !channel.HasArchive ? "У канала нет архива." : entries.Count == 0
-                ? "В EPG нет доступных передач за этот день. Попробуйте другой день или обновите EPG." : "";
+            GuideEmpty.Text = !channel.HasArchive ? Ui.Text("У канала нет архива.") : entries.Count == 0
+                ? Ui.Text("В EPG нет доступных передач за этот день. Попробуйте другой день или обновите EPG.") : "";
             GuideEmpty.Visibility = GuideEmpty.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             return;
         }
         var id = epg?.Match(channel);
         var programmes = id is null ? [] : epg!.Upcoming(id).ToList();
         Guide.ItemsSource = programmes;
-        GuideEmpty.Text = epg is null ? "Загрузите EPG или нажмите «Обновить EPG»."
-            : id is null ? "Для этого канала совпадение EPG не найдено."
-            : programmes.Count == 0 ? "В загруженном EPG нет текущих и будущих передач. Обновите EPG." : "";
+        GuideEmpty.Text = epg is null ? Ui.Text("Загрузите EPG или нажмите «Обновить EPG».")
+            : id is null ? Ui.Text("Для этого канала совпадение EPG не найдено.")
+            : programmes.Count == 0 ? Ui.Text("В загруженном EPG нет текущих и будущих передач. Обновите EPG.") : "";
         GuideEmpty.Visibility = GuideEmpty.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void UpdateNow()
     {
         var channel = playingChannel ?? Channels.SelectedItem as Channel;
-        CurrentChannel.Text = channel?.Name ?? "Выберите канал";
+        CurrentChannel.Text = channel?.Name ?? Ui.Text("Выберите канал");
         LiveButton.Visibility = archiveProgramme is null ? Visibility.Collapsed : Visibility.Visible;
         ArchiveSeekControls.Visibility = archiveProgramme is null ? Visibility.Collapsed : Visibility.Visible;
         if (archiveProgramme is { } recording)
         {
             NowTitle.Text = recording.Title;
-            NextTitle.Text = $"Архив · {recording.Start.ToLocalTime():dd.MM.yyyy HH:mm}";
+            NextTitle.Text = Ui.Format($"Архив · {recording.Start.ToLocalTime():dd.MM.yyyy HH:mm}");
             ProgrammeStart.Text = recording.Start.ToLocalTime().ToString("HH:mm");
             ProgrammeEnd.Text = recording.Stop.ToLocalTime().ToString("HH:mm");
             ProgrammeProgress.Value = Math.Clamp((archiveOffsetSeconds + Math.Max(0, player?.Time ?? 0) / 1000d) / (recording.Stop - recording.Start).TotalSeconds * 100, 0, 100);
@@ -1214,14 +1222,14 @@ public partial class MainWindow : Window
         var programmes = detachedPlaybackSchedule ?? (id is null ? [] : epg!.Schedule(id));
         var current = programmes.FirstOrDefault(p => p.IsCurrent);
         var next = programmes.FirstOrDefault(p => p.Start > DateTimeOffset.UtcNow);
-        NowTitle.Text = current?.Title ?? (channel is null ? "Откройте список каналов" : "Нет текущей программы");
-        NextTitle.Text = next is null ? "" : $"Далее: {next.Start.ToLocalTime():HH:mm} · {next.Title}";
+        NowTitle.Text = current?.Title ?? (channel is null ? Ui.Text("Откройте список каналов") : Ui.Text("Нет текущей программы"));
+        NextTitle.Text = next is null ? "" : Ui.Format($"Далее: {next.Start.ToLocalTime():HH:mm} · {next.Title}");
         ProgrammeStart.Text = current is null ? "—" : current.Start.ToLocalTime().ToString("HH:mm");
         ProgrammeEnd.Text = current is null ? "—" : current.Stop.ToLocalTime().ToString("HH:mm");
         ProgrammeProgress.Value = current?.Progress ?? 0;
     }
 
-    private void SetPlaybackState(string text) => Dispatcher.BeginInvoke(() => { if (!closed) PlaybackState.Text = archiveProgramme is not null && player?.IsPlaying == true ? "Архив" : text; });
+    private void SetPlaybackState(string text) => Dispatcher.BeginInvoke(() => { if (!closed) PlaybackState.Text = archiveProgramme is not null && player?.IsPlaying == true ? Ui.Text("Архив") : text; });
     private void RememberCurrentView()
     {
         if (closed || player?.State != VLCState.Playing || playingChannel is not { } channel ||
@@ -1240,10 +1248,10 @@ public partial class MainWindow : Window
         var list = new ListBox { MinHeight = 120, MaxHeight = 390 };
         foreach (var view in rows)
         {
-            var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId)?.Name ?? "Плейлист удалён";
+            var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId)?.Name ?? Ui.Text("Плейлист удалён");
             var label = view.Start is { } start
-                ? $"{view.Title}  ·  {view.ChannelName}\n{playlist}  ·  Архив {start.ToLocalTime():dd.MM HH:mm}"
-                : $"{view.ChannelName}\n{playlist}  ·  Прямой эфир";
+                ? Ui.Format($"{view.Title}  ·  {view.ChannelName}\n{playlist}  ·  Архив {start.ToLocalTime():dd.MM HH:mm}")
+                : Ui.Format($"{view.ChannelName}\n{playlist}  ·  Прямой эфир");
             if (RecentBookmark(view) is { } bookmark)
                 label += $"  ·  {TimeSpan.FromSeconds(bookmark.Seconds):hh\\:mm\\:ss}";
             list.Items.Add(new ListBoxItem
@@ -1254,17 +1262,17 @@ public partial class MainWindow : Window
         }
         var status = new TextBlock
         {
-            Text = rows.Length == 0 ? "Здесь появятся просмотренные каналы и передачи." : "",
+            Text = rows.Length == 0 ? Ui.Text("Здесь появятся просмотренные каналы и передачи.") : "",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
         };
-        var open = new Button { Content = "Смотреть", IsEnabled = false, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left };
+        var open = new Button { Content = Ui.Text("Смотреть"), IsEnabled = false, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left };
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(list);
         panel.Children.Add(status);
         panel.Children.Add(open);
         var dialog = new Window
         {
-            Title = "Недавно просмотренные", Owner = this, Width = 550, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("Недавно просмотренные"), Owner = this, Width = 550, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
         };
@@ -1274,14 +1282,14 @@ public partial class MainWindow : Window
         {
             var view = (list.SelectedItem as ListBoxItem)?.Tag as RecentView;
             open.IsEnabled = view is not null;
-            open.Content = view is not null && RecentBookmark(view) is not null ? "Продолжить" : "Смотреть";
+            open.Content = view is not null && RecentBookmark(view) is not null ? Ui.Text("Продолжить") : Ui.Text("Смотреть");
             status.Text = "";
         };
         open.Click += async (_, _) =>
         {
             if ((list.SelectedItem as ListBoxItem)?.Tag is not RecentView view) return;
             list.IsEnabled = open.IsEnabled = false;
-            status.Text = "Открываем передачу…";
+            status.Text = Ui.Text("Открываем передачу…");
             try
             {
                 var error = await OpenRecentView(view, cancellation.Token);
@@ -1290,7 +1298,7 @@ public partial class MainWindow : Window
                 else status.Text = error;
             }
             catch when (cancellation.IsCancellationRequested) { }
-            catch { status.Text = "Не удалось открыть плейлист."; }
+            catch { status.Text = Ui.Text("Не удалось открыть плейлист."); }
             finally
             {
                 if (!cancellation.IsCancellationRequested) list.IsEnabled = open.IsEnabled = true;
@@ -1306,16 +1314,16 @@ public partial class MainWindow : Window
     private async Task<string?> OpenRecentView(RecentView view, CancellationToken cancellation)
     {
         var resolved = await ResolveSavedChannel(view, cancellation);
-        if (resolved is not { } item) return "Канал или его плейлист больше не найден.";
+        if (resolved is not { } item) return Ui.Text("Канал или его плейлист больше не найден.");
         var (playlist, data, channel) = item;
         Programme? programme = null;
         if (view.Start is { } start && view.Stop is { } stop)
         {
-            programme = new Programme(start, stop, view.Title ?? "Архив");
-            if (!channel.CanReplay(programme, DateTimeOffset.UtcNow)) return "Эта передача больше недоступна в архиве.";
+            programme = new Programme(start, stop, view.Title ?? Ui.Text("Архив"));
+            if (!channel.CanReplay(programme, DateTimeOffset.UtcNow)) return Ui.Text("Эта передача больше недоступна в архиве.");
         }
-        if (!await ActivateSavedChannel(playlist, data, channel)) return "Не удалось открыть плейлист.";
-        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : "Не удалось запустить поток.";
+        if (!await ActivateSavedChannel(playlist, data, channel)) return Ui.Text("Не удалось открыть плейлист.");
+        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : Ui.Text("Не удалось запустить поток.");
     }
 
     private async Task<(SavedPlaylist Playlist, PlaylistData Data, Channel Channel)?> ResolveSavedChannel(RecentView view, CancellationToken cancellation)
@@ -1359,9 +1367,9 @@ public partial class MainWindow : Window
             Text = AppUpdater.RepositoryUrl, IsReadOnly = true, Margin = new Thickness(0, 12, 0, 8),
             Background = Background, Foreground = Foreground, Padding = new Thickness(8)
         };
-        System.Windows.Automation.AutomationProperties.SetName(address, "Адрес репозитория GitHub");
+        System.Windows.Automation.AutomationProperties.SetName(address, Ui.Text("Адрес репозитория GitHub"));
         panel.Children.Add(address);
-        var open = new Button { Content = "Открыть репозиторий", HorizontalAlignment = HorizontalAlignment.Left };
+        var open = new Button { Content = Ui.Text("Открыть репозиторий"), HorizontalAlignment = HorizontalAlignment.Left };
         panel.Children.Add(open);
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(feedback);
@@ -1373,10 +1381,10 @@ public partial class MainWindow : Window
             }
             catch (System.ComponentModel.Win32Exception)
             {
-                feedback.Text = "Не удалось открыть браузер. Скопируйте адрес из поля выше.";
+                feedback.Text = Ui.Text("Не удалось открыть браузер. Скопируйте адрес из поля выше.");
             }
         };
-        checkUpdateButton = new Button { Content = "Проверить обновления", Margin = new Thickness(0, 0, 8, 0) };
+        checkUpdateButton = new Button { Content = Ui.Text("Проверить обновления"), Margin = new Thickness(0, 0, 8, 0) };
         checkUpdateButton.Click += async (_, _) => await CheckAppUpdates(true);
         installUpdateButton = new Button();
         installUpdateButton.Click += InstallAppUpdate_Click;
@@ -1388,7 +1396,7 @@ public partial class MainWindow : Window
         panel.Children.Add(updateFeedback);
         var dialog = new Window
         {
-            Title = "О плеере", Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("О плеере"), Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
         };
@@ -1411,50 +1419,135 @@ public partial class MainWindow : Window
             IsSnapToTickEnabled = true,
             Value = settings.LiveBufferSeconds
         };
-        System.Windows.Automation.AutomationProperties.SetName(buffer, "Буфер прямого эфира, секунды");
-        var bufferLabel = new TextBlock { Text = $"Буфер прямого эфира: {buffer.Value:0} с" };
-        buffer.ValueChanged += (_, _) => bufferLabel.Text = $"Буфер прямого эфира: {buffer.Value:0} с";
+        System.Windows.Automation.AutomationProperties.SetName(buffer, Ui.Text("Буфер прямого эфира, секунды"));
+        var bufferLabel = new TextBlock { Text = Ui.Format($"Буфер прямого эфира: {buffer.Value:0} с") };
+        buffer.ValueChanged += (_, _) => bufferLabel.Text = Ui.Format($"Буфер прямого эфира: {buffer.Value:0} с");
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(bufferLabel);
         panel.Children.Add(buffer);
-        panel.Children.Add(new TextBlock { Text = "0–60 с. Применяется при следующем открытии канала.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("0–60 с. Применяется при следующем открытии канала."), TextWrapping = TextWrapping.Wrap });
         var showClock = new CheckBox
         {
-            Content = "Показывать часы поверх видео", IsChecked = settings.ShowVideoClock,
+            Content = Ui.Text("Показывать часы поверх видео"), IsChecked = settings.ShowVideoClock,
             Foreground = Foreground, Margin = new Thickness(0, 16, 0, 8)
         };
         var clockCorner = new ComboBox { Foreground = Foreground, IsEnabled = showClock.IsChecked == true };
         foreach (var (corner, label) in new[]
         {
-            (VideoClockCorner.TopLeft, "Сверху слева"), (VideoClockCorner.TopRight, "Сверху справа"),
-            (VideoClockCorner.BottomLeft, "Снизу слева"), (VideoClockCorner.BottomRight, "Снизу справа")
+            (VideoClockCorner.TopLeft, Ui.Text("Сверху слева")), (VideoClockCorner.TopRight, Ui.Text("Сверху справа")),
+            (VideoClockCorner.BottomLeft, Ui.Text("Снизу слева")), (VideoClockCorner.BottomRight, Ui.Text("Снизу справа"))
         })
             clockCorner.Items.Add(new ComboBoxItem { Tag = corner, Content = label });
         clockCorner.SelectedItem = clockCorner.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => Equals(item.Tag, settings.ClockCorner)) ?? clockCorner.Items[1];
-        System.Windows.Automation.AutomationProperties.SetName(clockCorner, "Положение часов на видео");
+        System.Windows.Automation.AutomationProperties.SetName(clockCorner, Ui.Text("Положение часов на видео"));
         showClock.Checked += (_, _) => clockCorner.IsEnabled = true;
         showClock.Unchecked += (_, _) => clockCorner.IsEnabled = false;
         panel.Children.Add(showClock);
         panel.Children.Add(clockCorner);
-        var save = new Button { Content = "Сохранить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var languages = new ComboBox
+        {
+            ItemsSource = Ui.Languages(), DisplayMemberPath = nameof(Ui.Language.Name),
+            SelectedValuePath = nameof(Ui.Language.Code), SelectedValue = settings.Language, Foreground = Foreground
+        };
+        if (languages.SelectedIndex < 0) languages.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(languages, Ui.Text("Язык интерфейса"));
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Язык интерфейса"), Margin = new Thickness(0, 16, 0, 6) });
+        panel.Children.Add(languages);
+        var languageHint = new TextBlock
+        {
+            Text = Ui.Text("Новый язык применяется после перезапуска плеера."), TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 8)
+        };
+        panel.Children.Add(languageHint);
+        var openLanguages = new Button { Content = Ui.Text("Папка переводов"), HorizontalAlignment = HorizontalAlignment.Left };
+        openLanguages.Click += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Ui.LanguagesDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Ui.LanguagesDirectory) { UseShellExecute = true });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                languageHint.Text = Ui.Text("Не удалось открыть папку переводов.");
+            }
+        };
+        panel.Children.Add(openLanguages);
+        var save = new Button { Content = Ui.Text("Сохранить"), IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         panel.Children.Add(save);
         var dialog = new Window
         {
-            Title = "Настройки плеера", Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("Настройки плеера"), Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
         };
+        var promptRestart = false;
         save.Click += (_, _) =>
         {
             settings.LiveBufferSeconds = (int)buffer.Value;
             settings.ShowVideoClock = showClock.IsChecked == true;
+            var language = languages.SelectedValue as string ?? "ru";
+            settings.Language = language;
             if ((clockCorner.SelectedItem as ComboBoxItem)?.Tag is VideoClockCorner corner) settings.ClockCorner = corner;
             ApplyVideoClockSettings();
-            SaveSettings();
+            promptRestart = SaveSettings(explicitChange: true) && Ui.NeedsRestart(language);
             dialog.Close();
         };
         dialog.ShowDialog();
+        if (promptRestart && !closed && CreateLanguageRestartDialog(this).ShowDialog() == true)
+            RestartPlayer();
+    }
+
+    private Window CreateLanguageRestartDialog(Window owner)
+    {
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = Ui.Text("Чтобы применить новый язык, перезапустите плеер. Перезапустить сейчас?"),
+            TextWrapping = TextWrapping.Wrap
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0)
+        };
+        var restart = new Button { Content = Ui.Text("Перезапустить"), IsDefault = true };
+        var cancel = new Button { Content = Ui.Text("Отмена"), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        buttons.Children.Add(restart);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        var dialog = new Window
+        {
+            Title = Ui.Text("Перезапуск плеера"), Owner = owner, Width = 420, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
+            Content = panel, ShowInTaskbar = false
+        };
+        restart.Click += (_, _) => dialog.DialogResult = true;
+        cancel.Click += (_, _) => dialog.DialogResult = false;
+        return dialog;
+    }
+
+    private void RestartPlayer()
+    {
+        try
+        {
+            SaveArchivePosition();
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException();
+            var start = new System.Diagnostics.ProcessStartInfo(executable);
+            if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+                start.ArgumentList.Add(typeof(MainWindow).Assembly.Location);
+            foreach (var argument in Environment.GetCommandLineArgs().Skip(1))
+                start.ArgumentList.Add(argument);
+            using var process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Status.Text = Ui.Text("Не удалось перезапустить плеер. Откройте его заново вручную.");
+            return;
+        }
+        Close();
     }
 
     private void ApplyVideoClockSettings()
@@ -1487,7 +1580,7 @@ public partial class MainWindow : Window
     {
         var release = availableAppRelease;
         var canInstall = release is not null && !checkingAppUpdate && !installingAppUpdate;
-        var label = release is null ? "" : $"Обновить до {release.Version.ToString(3)}";
+        var label = release is null ? "" : Ui.Format($"Обновить до {release.Version.ToString(3)}");
         AppUpdateLink.Visibility = release is null ? Visibility.Collapsed : Visibility.Visible;
         AppUpdateLink.IsEnabled = canInstall;
         AppUpdateLabel.Text = label;
@@ -1504,7 +1597,7 @@ public partial class MainWindow : Window
         if (closed || checkingAppUpdate || installingAppUpdate) return;
         checkingAppUpdate = true;
         lastAppUpdateCheck = DateTimeOffset.UtcNow;
-        updateMessage = "Проверка обновлений…";
+        updateMessage = Ui.Text("Проверка обновлений…");
         RefreshUpdateControls();
         try
         {
@@ -1512,8 +1605,8 @@ public partial class MainWindow : Window
             var release = await appUpdater.CheckAsync(current, lifetime.Token);
             if (closed) return;
             availableAppRelease = release;
-            updateMessage = release is null ? $"Установлена актуальная версия {current.ToString(3)}."
-                : $"Доступна версия {release.Version.ToString(3)}.";
+            updateMessage = release is null ? Ui.Format($"Установлена актуальная версия {current.ToString(3)}.")
+                : Ui.Format($"Доступна версия {release.Version.ToString(3)}.");
         }
         catch (OperationCanceledException) when (closed) { }
         catch (InvalidDataException error)
@@ -1522,7 +1615,7 @@ public partial class MainWindow : Window
         }
         catch
         {
-            updateMessage = "Не удалось проверить обновления плеера. Проверьте подключение к интернету и доступность релизов GitHub.";
+            updateMessage = Ui.Text("Не удалось проверить обновления плеера. Проверьте подключение к интернету и доступность релизов GitHub.");
         }
         finally
         {
@@ -1539,7 +1632,7 @@ public partial class MainWindow : Window
     {
         if (availableAppRelease is not { } release || checkingAppUpdate || installingAppUpdate || closed) return;
         installingAppUpdate = true;
-        updateMessage = $"Скачивание версии {release.Version.ToString(3)}…";
+        updateMessage = Ui.Format($"Скачивание версии {release.Version.ToString(3)}…");
         Status.Text = updateMessage;
         RefreshUpdateControls();
         try
@@ -1560,7 +1653,7 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (closed) { }
         catch (InvalidDataException error) { updateMessage = error.Message; }
-        catch { updateMessage = "Не удалось установить обновление. Попробуйте ещё раз."; }
+        catch { updateMessage = Ui.Text("Не удалось установить обновление. Попробуйте ещё раз."); }
         finally
         {
             installingAppUpdate = false;
@@ -1617,9 +1710,9 @@ public partial class MainWindow : Window
             PlayerBorder.CornerRadius = new CornerRadius(0);
             WindowControlsHost.Content = null;
             FullscreenControlsHost.Content = ControlsPanel;
-            FullscreenButton.Content = "⤡  Выйти";
-            FullscreenButton.ToolTip = "Выйти из полного экрана (Esc)";
-            System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, "Выйти из полного экрана");
+            FullscreenButton.Content = Ui.Text("⤡  Выйти");
+            FullscreenButton.ToolTip = Ui.Text("Выйти из полного экрана (Esc)");
+            System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, Ui.Text("Выйти из полного экрана"));
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
@@ -1643,8 +1736,8 @@ public partial class MainWindow : Window
             GuideGapColumn.Width = new GridLength(previousGuideWidth.Value == 0 ? 0 : 12);
             PlayerBorder.CornerRadius = new CornerRadius(6);
             FullscreenButton.Content = "⛶";
-            FullscreenButton.ToolTip = "Полный экран (F11), выход — Esc";
-            System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, "Полный экран");
+            FullscreenButton.ToolTip = Ui.Text("Полный экран (F11), выход — Esc");
+            System.Windows.Automation.AutomationProperties.SetName(FullscreenButton, Ui.Text("Полный экран"));
             WindowState = WindowState.Normal;
             WindowStyle = WindowStyle.SingleBorderWindow;
             ResizeMode = ResizeMode.CanResize;
@@ -1742,15 +1835,15 @@ public partial class MainWindow : Window
                     settings.ChannelGroup = channel.Group;
                     SaveSettings();
                 }
-                PlaybackState.Text = "Подключение…";
-                Status.Text = reconnecting ? $"Переподключение: {channel.Name} ({reconnectAttempts}/3)…" :
-                    $"Воспроизведение: {channel.Name}";
+                PlaybackState.Text = Ui.Text("Подключение…");
+                Status.Text = reconnecting ? Ui.Format($"Переподключение: {channel.Name} ({reconnectAttempts}/3)…") :
+                    Ui.Format($"Воспроизведение: {channel.Name}");
                 UpdateGuide();
                 return true;
             }
-            else Status.Text = "Не удалось начать воспроизведение.";
+            else Status.Text = Ui.Text("Не удалось начать воспроизведение.");
         }
-        catch { Status.Text = "Не удалось открыть канал."; }
+        catch { Status.Text = Ui.Text("Не удалось открыть канал."); }
         return false;
     }
 
@@ -1787,7 +1880,7 @@ public partial class MainWindow : Window
         if (reconnectAttempts >= 3)
         {
             liveReconnectEnabled = false;
-            PlaybackState.Text = "Ошибка потока";
+            PlaybackState.Text = Ui.Text("Ошибка потока");
             _ = FindLiveAlternative(channel);
             return;
         }
@@ -1804,7 +1897,7 @@ public partial class MainWindow : Window
     private async Task FindLiveAlternative(Channel failed)
     {
         var version = livePlaybackVersion;
-        Status.Text = "Эфир не восстановился. Ищем другой поток…";
+        Status.Text = Ui.Text("Эфир не восстановился. Ищем другой поток…");
         var playlists = settings.Playlists.ToArray();
         foreach (var playlist in playlists)
         {
@@ -1832,7 +1925,7 @@ public partial class MainWindow : Window
             .DistinctBy(option => option.Channel.Stream).ToArray();
         if (options.Length == 0)
         {
-            Status.Text = "Эфир не восстановился. Резервный поток не найден.";
+            Status.Text = Ui.Text("Эфир не восстановился. Резервный поток не найден.");
             return;
         }
         var confirmed = options.Where(option => option.Confidence == 2).ToArray();
@@ -1849,25 +1942,25 @@ public partial class MainWindow : Window
         }
         usedAutomaticAlternative |= automatic;
         if (PlayChannel(choice.Channel, alternative: true))
-            Status.Text = $"Резервный поток: {choice.Channel.Name} · {choice.Playlist.Name}";
+            Status.Text = Ui.Format($"Резервный поток: {choice.Channel.Name} · {choice.Playlist.Name}");
     }
 
     private LiveAlternative? ChooseLiveAlternative(LiveAlternative[] options)
     {
-        Status.Text = "Эфир не восстановился. Есть другие варианты канала.";
+        Status.Text = Ui.Text("Эфир не восстановился. Есть другие варианты канала.");
         var list = new ListBox { ItemsSource = options, DisplayMemberPath = nameof(LiveAlternative.Label), MaxHeight = 260 };
-        var play = new Button { Content = "Открыть поток", IsDefault = true, IsEnabled = false, Margin = new Thickness(0, 12, 0, 0) };
-        var cancel = new Button { Content = "Отмена", IsCancel = true, Margin = new Thickness(8, 12, 0, 0) };
+        var play = new Button { Content = Ui.Text("Открыть поток"), IsDefault = true, IsEnabled = false, Margin = new Thickness(0, 12, 0, 0) };
+        var cancel = new Button { Content = Ui.Text("Отмена"), IsCancel = true, Margin = new Thickness(8, 12, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(play);
         buttons.Children.Add(cancel);
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(new TextBlock { Text = "Выберите другой поток", Margin = new Thickness(0, 0, 0, 8) });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Выберите другой поток"), Margin = new Thickness(0, 0, 0, 8) });
         panel.Children.Add(list);
         panel.Children.Add(buttons);
         var dialog = new Window
         {
-            Title = "Резервный поток", Owner = this, Width = 500, SizeToContent = SizeToContent.Height,
+            Title = Ui.Text("Резервный поток"), Owner = this, Width = 500, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
         };
@@ -1883,23 +1976,23 @@ public partial class MainWindow : Window
     private void SetArchiveMode(bool enabled)
     {
         archiveMode = enabled;
-        ArchiveToggle.Content = archiveMode ? "Программа" : "Архив";
+        ArchiveToggle.Content = archiveMode ? Ui.Text("Программа") : Ui.Text("Архив");
         ArchiveDate.Visibility = ReplayButton.Visibility = archiveMode ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ArchiveDate_Changed(object sender, SelectionChangedEventArgs e) { if (archiveMode) UpdateGuide(); }
     private void Replay_Click(object sender, RoutedEventArgs e)
     {
         if (Channels.SelectedItem is not Channel channel || Guide.SelectedItem is not Programme programme)
-        { Status.Text = "Выберите передачу в архиве."; return; }
+        { Status.Text = Ui.Text("Выберите передачу в архиве."); return; }
         if (!channel.CanReplay(programme, DateTimeOffset.UtcNow))
-        { Status.Text = "Передача недоступна в архиве."; return; }
+        { Status.Text = Ui.Text("Передача недоступна в архиве."); return; }
         var key = ArchiveStreamKey(channel);
         var bookmark = settings.ArchiveBookmarks.FirstOrDefault(item => item.StreamKey == key && item.Start == programme.Start);
         var offset = bookmark is null ? 0 : programme.SeekPosition(bookmark.Seconds, 0, DateTimeOffset.UtcNow);
         if (offset >= 30)
         {
-            var resume = MessageBox.Show(this, $"Продолжить «{programme.Title}» с {TimeSpan.FromSeconds(offset):hh\\:mm\\:ss}?\n\n" +
-                "«Нет» — смотреть с начала.", "Продолжить просмотр", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var resume = MessageBox.Show(this, Ui.Format($"Продолжить «{programme.Title}» с {TimeSpan.FromSeconds(offset):hh\\:mm\\:ss}?\n\n") +
+                Ui.Text("«Нет» — смотреть с начала."), Ui.Text("Продолжить просмотр"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (resume == MessageBoxResult.Cancel) return;
             if (resume != MessageBoxResult.Yes) offset = 0;
         }
@@ -1961,9 +2054,9 @@ public partial class MainWindow : Window
     {
         if (streamRecording is not null) { StopRecording(); return; }
         if (vlc is null || player?.IsPlaying != true || playingChannel is null || archiveProgramme is not null)
-        { Status.Text = "Для записи включите прямой эфир канала."; return; }
+        { Status.Text = Ui.Text("Для записи включите прямой эфир канала."); return; }
         var safeName = string.Concat(playingChannel.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        var dialog = new SaveFileDialog { Title = "Сохранить запись эфира", Filter = "Видео MPEG-TS (*.ts)|*.ts", DefaultExt = ".ts",
+        var dialog = new SaveFileDialog { Title = Ui.Text("Сохранить запись эфира"), Filter = Ui.Text("Видео MPEG-TS (*.ts)|*.ts"), DefaultExt = ".ts",
             AddExtension = true, FileName = $"{safeName} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.ts", OverwritePrompt = true };
         if (dialog.ShowDialog(this) != true) return;
         try
@@ -1971,20 +2064,20 @@ public partial class MainWindow : Window
             streamRecording = new StreamRecording(vlc, playingChannel.Stream, dialog.FileName);
             streamRecording.Finished += (recording, failed) => Dispatcher.BeginInvoke(() =>
             {
-                if (!closed && ReferenceEquals(streamRecording, recording)) StopRecording(failed ? "Поток записи прерван." : "Поток завершён.");
+                if (!closed && ReferenceEquals(streamRecording, recording)) StopRecording(failed ? Ui.Text("Поток записи прерван.") : Ui.Text("Поток завершён."));
             });
             recordingChannelName = playingChannel.Name;
             lastRecordingBytes = 0;
             recordingLastGrowth = DateTimeOffset.UtcNow;
-            RecordButton.Content = "■ Стоп запись";
+            RecordButton.Content = Ui.Text("■ Стоп запись");
             RecordButton.Foreground = new SolidColorBrush(Color.FromRgb(239, 133, 133));
-            RecordButton.ToolTip = "Остановить запись и сохранить файл";
+            RecordButton.ToolTip = Ui.Text("Остановить запись и сохранить файл");
             RecordingInfo.Visibility = Visibility.Visible;
             recordingTimer.Start();
             UpdateRecording();
-            Status.Text = "Запись начата. Переключение каналов и пауза просмотра не останавливают запись.";
+            Status.Text = Ui.Text("Запись начата. Переключение каналов и пауза просмотра не останавливают запись.");
         }
-        catch { Status.Text = "Не удалось начать запись. Выберите новое имя файла и доступную папку."; }
+        catch { Status.Text = Ui.Text("Не удалось начать запись. Выберите новое имя файла и доступную папку."); }
     }
     private void UpdateRecording()
     {
@@ -1994,12 +2087,12 @@ public partial class MainWindow : Window
             var bytes = recording.Bytes;
             if (bytes > lastRecordingBytes) { lastRecordingBytes = bytes; recordingLastGrowth = DateTimeOffset.UtcNow; }
             if (DateTimeOffset.UtcNow - recordingLastGrowth > TimeSpan.FromSeconds(60))
-            { StopRecording("Нет данных для записи в течение минуты."); return; }
+            { StopRecording(Ui.Text("Нет данных для записи в течение минуты.")); return; }
             var elapsed = DateTimeOffset.UtcNow - recording.Started;
-            RecordingInfo.Text = $"● {recordingChannelName} · {(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00} · {bytes / 1048576d:F1} МБ";
+            RecordingInfo.Text = Ui.Format($"● {recordingChannelName} · {(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00} · {bytes / 1048576d:F1} МБ");
             RecordingInfo.ToolTip = recording.Destination;
         }
-        catch { StopRecording("Ошибка записи файла."); }
+        catch { StopRecording(Ui.Text("Ошибка записи файла.")); }
     }
     private void StopRecording(string reason = "")
     {
@@ -2007,16 +2100,16 @@ public partial class MainWindow : Window
         if (recording is null) return;
         streamRecording = null;
         recordingTimer.Stop();
-        RecordButton.Content = "● Запись";
+        RecordButton.Content = Ui.Text("● Запись");
         RecordButton.ClearValue(Control.ForegroundProperty);
-        RecordButton.ToolTip = "Записать текущий эфир в TS";
+        RecordButton.ToolTip = Ui.Text("Записать текущий эфир в TS");
         RecordingInfo.Visibility = Visibility.Collapsed;
         try
         {
             var bytes = recording.Stop();
-            Status.Text = reason + (bytes > 0 ? $" Запись сохранена: {recording.Destination}" : " Запись не получена: поток не передал данные.");
+            Status.Text = reason + (bytes > 0 ? Ui.Format($" Запись сохранена: {recording.Destination}") : Ui.Text(" Запись не получена: поток не передал данные."));
         }
-        catch { Status.Text = $"Не удалось завершить сохранение. Полученная часть записи: {recording.PartialPath}"; }
+        catch { Status.Text = Ui.Format($"Не удалось завершить сохранение. Полученная часть записи: {recording.PartialPath}"); }
     }
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
@@ -2025,7 +2118,7 @@ public partial class MainWindow : Window
         liveReconnectEnabled = archiveProgressActive = playbackPaused = false;
         archiveProgressTimer.Stop();
         player?.Stop();
-        Status.Text = "Воспроизведение остановлено.";
+        Status.Text = Ui.Text("Воспроизведение остановлено.");
     }
     private void Volume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) { if (player is not null) player.Volume = (int)e.NewValue; }
     protected override void OnClosed(EventArgs e)

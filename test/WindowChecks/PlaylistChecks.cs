@@ -213,6 +213,15 @@ internal static class PlaylistChecks
                 sleepButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(sleepButtons[1].Visibility == Visibility.Collapsed);
                 timers.Close();
+                var createRestart = type.GetMethod("CreateLanguageRestartDialog", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                foreach (var restart in new[] { true, false })
+                {
+                    var prompt = (Window)createRestart.Invoke(window, [editorOwner])!;
+                    var promptButtons = ((Panel)prompt.Content).Children.OfType<Panel>().Single().Children.OfType<Button>().ToArray();
+                    Check(Equals(promptButtons[0].Content, "Перезапустить") && Equals(promptButtons[1].Content, "Отмена"));
+                    prompt.Loaded += (_, _) => promptButtons[restart ? 0 : 1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(prompt.ShowDialog() == restart);
+                }
                 editorOwner.Close();
                 settings.Playlists.Clear();
                 restored.Playlists.Clear(); restored.ActivePlaylistId = null; restored.PlaylistPath = null;

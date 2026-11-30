@@ -29,28 +29,28 @@ public partial class MainWindow
         if (Channels.SelectedItem is not Channel channel || Guide.SelectedItem is not Programme programme ||
             settings.ActivePlaylistId is not { } playlistId || !channels.Contains(channel))
         {
-            Status.Text = "Выберите канал и передачу в программе.";
+            Status.Text = Ui.Text("Выберите канал и передачу в программе.");
             return;
         }
         var now = DateTimeOffset.UtcNow;
         if (programme.Stop <= now)
         {
-            Status.Text = "Эта передача уже закончилась.";
+            Status.Text = Ui.Text("Эта передача уже закончилась.");
             return;
         }
         var target = new RecentView(playlistId, ArchiveStreamKey(channel), channel.Name, channel.Group, channel.TvgId,
             programme.Start, programme.Stop, programme.Title);
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock { Text = $"{programme.Title}\n{channel.Name} · {programme.TimeRange}", TextWrapping = TextWrapping.Wrap });
-        var record = new Button { Content = "Записать", Margin = new Thickness(0, 12, 0, 0) };
-        var tune = new Button { Content = "Переключить канал в начале передачи", Margin = new Thickness(0, 8, 0, 0),
+        var record = new Button { Content = Ui.Text("Записать"), Margin = new Thickness(0, 12, 0, 0) };
+        var tune = new Button { Content = Ui.Text("Переключить канал в начале передачи"), Margin = new Thickness(0, 8, 0, 0),
             IsEnabled = programme.Start > now };
         panel.Children.Add(record);
         panel.Children.Add(tune);
-        var dialog = CreateTimerWindow("Таймер передачи", panel, 420);
+        var dialog = CreateTimerWindow(Ui.Text("Таймер передачи"), panel, 420);
         record.Click += (_, _) =>
         {
-            var folder = new OpenFolderDialog { Title = "Папка для записи передачи" };
+            var folder = new OpenFolderDialog { Title = Ui.Text("Папка для записи передачи") };
             if (folder.ShowDialog(dialog) != true) return;
             var safe = string.Concat(programme.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
             if (safe.Length > 80) safe = safe[..80];
@@ -70,19 +70,19 @@ public partial class MainWindow
         var now = DateTimeOffset.UtcNow;
         if (timer.Programme.Stop <= now || (!timer.IsRecording && timer.Programme.Start <= now))
         {
-            Status.Text = "Время для этого таймера уже прошло.";
+            Status.Text = Ui.Text("Время для этого таймера уже прошло.");
             return false;
         }
         var duplicate = settings.ProgrammeTimers.Any(item => item.IsRecording == timer.IsRecording &&
             item.Programme.Start == timer.Programme.Start && (!timer.IsRecording || item.Programme.StreamKey == timer.Programme.StreamKey));
         if (duplicate)
         {
-            Status.Text = timer.IsRecording ? "Запись этой передачи уже запланирована." : "На это время уже назначено переключение.";
+            Status.Text = timer.IsRecording ? Ui.Text("Запись этой передачи уже запланирована.") : Ui.Text("На это время уже назначено переключение.");
             return false;
         }
         settings.ProgrammeTimers.Add(timer);
         SaveSettings();
-        Status.Text = $"Таймер назначен: {timer.Programme.Title}.";
+        Status.Text = Ui.Format($"Таймер назначен: {timer.Programme.Title}.");
         RefreshTimerList();
         return true;
     }
@@ -111,14 +111,14 @@ public partial class MainWindow
         {
             if (timer.Programme.Start is not { } start || timer.Programme.Stop is not { } stop || stop <= now)
             {
-                FinishProgrammeTimer(timer, scheduledRecordings.ContainsKey(timer.Id) ? "" : "Время таймера прошло.");
+                FinishProgrammeTimer(timer, scheduledRecordings.ContainsKey(timer.Id) ? "" : Ui.Text("Время таймера прошло."));
                 continue;
             }
             if (start <= now)
             {
                 if (!timer.IsRecording && !notifiedSwitches.Contains(timer.Id))
                 {
-                    FinishProgrammeTimer(timer, "Время переключения пропущено.");
+                    FinishProgrammeTimer(timer, Ui.Text("Время переключения пропущено."));
                     continue;
                 }
                 DismissSwitchWarning(timer.Id);
@@ -137,12 +137,12 @@ public partial class MainWindow
             if (closed || !settings.ProgrammeTimers.Contains(timer)) return;
             if (timer.Programme.Stop <= DateTimeOffset.UtcNow)
             {
-                FinishProgrammeTimer(timer, "Время таймера прошло.");
+                FinishProgrammeTimer(timer, Ui.Text("Время таймера прошло."));
                 return;
             }
             if (resolved is not { } item)
             {
-                FinishProgrammeTimer(timer, "Канал для таймера больше не найден.");
+                FinishProgrammeTimer(timer, Ui.Text("Канал для таймера больше не найден."));
                 return;
             }
             if (timer.RecordingPath is { } path)
@@ -153,19 +153,19 @@ public partial class MainWindow
                 recording.Finished += (finished, failed) => _ = Dispatcher.BeginInvoke(() =>
                 {
                     if (!closed && scheduledRecordings.TryGetValue(timer.Id, out var active) && ReferenceEquals(active, finished))
-                        FinishProgrammeTimer(timer, failed ? "Поток записи прервался." : "Поток записи завершился.");
+                        FinishProgrammeTimer(timer, failed ? Ui.Text("Поток записи прервался.") : Ui.Text("Поток записи завершился."));
                 });
-                Status.Text = $"Началась запись по таймеру: {timer.Programme.Title}.";
+                Status.Text = Ui.Format($"Началась запись по таймеру: {timer.Programme.Title}.");
                 RefreshTimerList();
                 return;
             }
             var ok = await ActivateSavedChannel(item.Playlist, item.Data, item.Channel) && PlayChannel(item.Channel);
-            FinishProgrammeTimer(timer, ok ? $"Переключено по таймеру: {item.Channel.Name}." : "Не удалось переключить канал.");
+            FinishProgrammeTimer(timer, ok ? Ui.Format($"Переключено по таймеру: {item.Channel.Name}.") : Ui.Text("Не удалось переключить канал."));
         }
         catch
         {
             if (!closed && settings.ProgrammeTimers.Contains(timer))
-                FinishProgrammeTimer(timer, timer.IsRecording ? "Не удалось начать запись по таймеру." : "Не удалось переключить канал.");
+                FinishProgrammeTimer(timer, timer.IsRecording ? Ui.Text("Не удалось начать запись по таймеру.") : Ui.Text("Не удалось переключить канал."));
         }
         finally { timerDispatches.Remove(timer.Id); }
     }
@@ -175,20 +175,20 @@ public partial class MainWindow
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock
         {
-            Text = $"В {timer.Programme.Start?.ToLocalTime():HH:mm} плеер переключится на «{timer.Programme.ChannelName}»." +
-                $"\n{timer.Programme.Title}\n\nБез отмены переключение произойдёт по расписанию.",
+            Text = Ui.Format($"В {timer.Programme.Start?.ToLocalTime():HH:mm} плеер переключится на «{timer.Programme.ChannelName}».") +
+                Ui.Format($"\n{timer.Programme.Title}\n\nБез отмены переключение произойдёт по расписанию."),
             TextWrapping = TextWrapping.Wrap
         });
-        var confirm = new Button { Content = "Подтвердить", Margin = new Thickness(0, 12, 0, 0) };
-        var cancel = new Button { Content = "Отменить переключение", Margin = new Thickness(0, 8, 0, 0) };
+        var confirm = new Button { Content = Ui.Text("Подтвердить"), Margin = new Thickness(0, 12, 0, 0) };
+        var cancel = new Button { Content = Ui.Text("Отменить переключение"), Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(confirm);
         panel.Children.Add(cancel);
-        var warning = CreateTimerWindow("Переключение по таймеру", panel, 410);
+        var warning = CreateTimerWindow(Ui.Text("Переключение по таймеру"), panel, 410);
         warning.ShowActivated = false;
         warning.Topmost = true;
         switchWarnings.Add(timer.Id, warning);
         confirm.Click += (_, _) => DismissSwitchWarning(timer.Id);
-        cancel.Click += (_, _) => FinishProgrammeTimer(timer, "Переключение отменено.");
+        cancel.Click += (_, _) => FinishProgrammeTimer(timer, Ui.Text("Переключение отменено."));
         warning.Closed += (_, _) => switchWarnings.Remove(timer.Id);
         warning.Show();
     }
@@ -207,9 +207,9 @@ public partial class MainWindow
         {
             try
             {
-                message += recording.Stop() > 0 ? $" Запись сохранена: {recording.Destination}" : " Запись не получена.";
+                message += recording.Stop() > 0 ? Ui.Format($" Запись сохранена: {recording.Destination}") : Ui.Text(" Запись не получена.");
             }
-            catch { message += $" Полученная часть записи: {recording.PartialPath}"; }
+            catch { message += Ui.Format($" Полученная часть записи: {recording.PartialPath}"); }
         }
         if (!string.IsNullOrWhiteSpace(message)) Status.Text = message.Trim();
         SaveSettings();
@@ -253,7 +253,7 @@ public partial class MainWindow
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock
         {
-            Text = "Плеер закроется через", TextWrapping = TextWrapping.Wrap,
+            Text = Ui.Text("Плеер закроется через"), TextWrapping = TextWrapping.Wrap,
             FontSize = 16, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center
         });
         sleepWarningCountdown = new TextBlock
@@ -261,21 +261,21 @@ public partial class MainWindow
             FontSize = 38, FontWeight = FontWeights.SemiBold, Foreground = accent,
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 14)
         };
-        System.Windows.Automation.AutomationProperties.SetName(sleepWarningCountdown, "Осталось до выключения");
+        System.Windows.Automation.AutomationProperties.SetName(sleepWarningCountdown, Ui.Text("Осталось до выключения"));
         panel.Children.Add(sleepWarningCountdown);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        var confirm = new Button { Content = "Подтвердить", Background = accent, Foreground = Background };
-        var cancel = new Button { Content = "Отменить выключение", Margin = new Thickness(8, 0, 0, 0) };
+        var confirm = new Button { Content = Ui.Text("Подтвердить"), Background = accent, Foreground = Background };
+        var cancel = new Button { Content = Ui.Text("Отменить выключение"), Margin = new Thickness(8, 0, 0, 0) };
         buttons.Children.Add(confirm);
         buttons.Children.Add(cancel);
         panel.Children.Add(buttons);
-        var warning = CreateTimerWindow("Выключение по таймеру", panel, 385, owner);
+        var warning = CreateTimerWindow(Ui.Text("Выключение по таймеру"), panel, 385, owner);
         warning.Topmost = true;
         warning.ShowActivated = false;
         sleepWarning = warning;
         confirm.Click += (_, _) =>
         {
-            confirm.Content = "Подтверждено";
+            confirm.Content = Ui.Text("Подтверждено");
             confirm.IsEnabled = false;
         };
         cancel.Click += (_, _) => SetSleepDeadline(null);
@@ -307,7 +307,7 @@ public partial class MainWindow
         timerList = new ListBox { MaxHeight = 250, Margin = new Thickness(0, 8, 0, 0) };
         emptyTimerList = new TextBlock
         {
-            Text = "Нет запланированных записей и переключений.",
+            Text = Ui.Text("Нет запланированных записей и переключений."),
             Foreground = muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
         };
         sleepStatus = new TextBlock { Margin = new Thickness(0, 6, 0, 12), TextWrapping = TextWrapping.Wrap };
@@ -317,30 +317,30 @@ public partial class MainWindow
             BorderBrush = border, BorderThickness = new Thickness(1), Padding = new Thickness(8, 5, 8, 5),
             VerticalContentAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center
         };
-        System.Windows.Automation.AutomationProperties.SetName(minutes, "Минуты до выключения");
+        System.Windows.Automation.AutomationProperties.SetName(minutes, Ui.Text("Минуты до выключения"));
         var startSleep = new Button
         {
-            Content = "Установить таймер", Background = accent, Foreground = Background, Margin = new Thickness(12, 0, 0, 0)
+            Content = Ui.Text("Установить таймер"), Background = accent, Foreground = Background, Margin = new Thickness(12, 0, 0, 0)
         };
-        var cancelSleep = new Button { Content = "Отменить", Margin = new Thickness(8, 0, 0, 0) };
+        var cancelSleep = new Button { Content = Ui.Text("Отменить"), Margin = new Thickness(8, 0, 0, 0) };
         cancelSleepButton = cancelSleep;
         var sleepActions = new StackPanel { Orientation = Orientation.Horizontal };
         sleepActions.Children.Add(minutes);
-        sleepActions.Children.Add(new TextBlock { Text = "мин", Foreground = muted, VerticalAlignment = VerticalAlignment.Center,
+        sleepActions.Children.Add(new TextBlock { Text = Ui.Text("мин"), Foreground = muted, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 0, 0) });
         sleepActions.Children.Add(startSleep);
         sleepActions.Children.Add(cancelSleep);
-        var remove = new Button { Content = "Отменить выбранный таймер", IsEnabled = false,
+        var remove = new Button { Content = Ui.Text("Отменить выбранный таймер"), IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         timerEntries = new StackPanel();
         timerEntries.Children.Add(timerList);
         timerEntries.Children.Add(remove);
         var scheduled = new StackPanel();
-        scheduled.Children.Add(Heading("Записи и переключения"));
+        scheduled.Children.Add(Heading(Ui.Text("Записи и переключения")));
         scheduled.Children.Add(emptyTimerList);
         scheduled.Children.Add(timerEntries);
         var sleep = new StackPanel();
-        sleep.Children.Add(Heading("Выключение плеера"));
+        sleep.Children.Add(Heading(Ui.Text("Выключение плеера")));
         sleep.Children.Add(sleepStatus);
         sleep.Children.Add(sleepActions);
         var panel = new StackPanel { Margin = new Thickness(20) };
@@ -348,19 +348,19 @@ public partial class MainWindow
         var sleepCard = Card(sleep);
         sleepCard.Margin = new Thickness(0, 12, 0, 0);
         panel.Children.Add(sleepCard);
-        var dialog = CreateTimerWindow("Таймеры", panel, 470, owner);
+        var dialog = CreateTimerWindow(Ui.Text("Таймеры"), panel, 470, owner);
         playbackTimersWindow = dialog;
         timerList.SelectionChanged += (_, _) => remove.IsEnabled = timerList?.SelectedItem is ListBoxItem;
         remove.Click += (_, _) =>
         {
             if ((timerList?.SelectedItem as ListBoxItem)?.Tag is ProgrammeTimer timer)
-                FinishProgrammeTimer(timer, "Таймер отменён.");
+                FinishProgrammeTimer(timer, Ui.Text("Таймер отменён."));
         };
         startSleep.Click += (_, _) =>
         {
             if (!int.TryParse(minutes.Text, out var value) || value is < 1 or > 1440)
             {
-                sleepStatus.Text = "Укажите от 1 до 1440 минут.";
+                sleepStatus.Text = Ui.Text("Укажите от 1 до 1440 минут.");
                 return;
             }
             SetSleepDeadline(DateTimeOffset.UtcNow.AddMinutes(value));
@@ -391,7 +391,7 @@ public partial class MainWindow
         foreach (var timer in settings.ProgrammeTimers.OrderBy(timer => timer.Programme.Start))
         {
             var label = timer.IsRecording
-                ? (scheduledRecordings.ContainsKey(timer.Id) ? "Идёт запись" : "Запись") : "Переключение";
+                ? (scheduledRecordings.ContainsKey(timer.Id) ? Ui.Text("Идёт запись") : Ui.Text("Запись")) : Ui.Text("Переключение");
             timerList.Items.Add(new ListBoxItem
             {
                 Tag = timer,
@@ -404,7 +404,7 @@ public partial class MainWindow
         emptyTimerList.Visibility = hasJobs ? Visibility.Collapsed : Visibility.Visible;
         cancelSleepButton.Visibility = sleepAt.HasValue ? Visibility.Visible : Visibility.Collapsed;
         sleepStatus.Foreground = sleepAt.HasValue ? (Brush)FindResource("Accent") : new SolidColorBrush(Color.FromRgb(166, 174, 186));
-        sleepStatus.Text = sleepAt is { } when ? $"Плеер закроется в {when.ToLocalTime():dd.MM HH:mm}." : "Таймер не установлен.";
+        sleepStatus.Text = sleepAt is { } when ? Ui.Format($"Плеер закроется в {when.ToLocalTime():dd.MM HH:mm}.") : Ui.Text("Таймер не установлен.");
     }
 
     private Window CreateTimerWindow(string title, Panel content, double width, Window? owner = null) => new()

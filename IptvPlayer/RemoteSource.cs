@@ -56,14 +56,14 @@ public static class RemoteSource
             int read;
             while ((read = await stream.ReadAsync(block, timeout.Token)) > 0)
             {
-                if (buffer.Length + read > 16 * 1024 * 1024) throw new InvalidDataException("Размер плейлиста превышает 16 МБ.");
+                if (buffer.Length + read > 16 * 1024 * 1024) throw new InvalidDataException(Ui.Text("Размер плейлиста превышает 16 МБ."));
                 buffer.Write(block, 0, read);
             }
             buffer.Position = 0;
             using var reader = new StreamReader(buffer);
             var text = await reader.ReadToEndAsync(timeout.Token);
             var playlist = Playlist.ParseDocument(text.Split('\n'));
-            if (playlist.Channels.Count == 0) throw new InvalidDataException("Источник не содержит каналов M3U. Возможно, сервер вернул страницу сайта или входа.");
+            if (playlist.Channels.Count == 0) throw new InvalidDataException(Ui.Text("Источник не содержит каналов M3U. Возможно, сервер вернул страницу сайта или входа."));
             Directory.CreateDirectory(AppPaths.ResourcesDirectory);
             var temporary = cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -82,15 +82,15 @@ public static class RemoteSource
         var input = new TextBox { Margin = new Thickness(0, 10, 0, 12), MinWidth = 440,
             Background = new SolidColorBrush(Color.FromRgb(21, 25, 31)), Foreground = Brushes.WhiteSmoke,
             CaretBrush = Brushes.WhiteSmoke, Padding = new Thickness(8) };
-        var error = new TextBlock { Text = "Введите ссылку HTTP или HTTPS.", Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
-        var load = new Button { Content = "Загрузить", IsDefault = true, Padding = new Thickness(14, 7, 14, 7) };
-        var cancel = new Button { Content = "Отмена", IsCancel = true, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 7, 14, 7) };
+        var error = new TextBlock { Text = Ui.Text("Введите ссылку HTTP или HTTPS."), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+        var load = new Button { Content = Ui.Text("Загрузить"), IsDefault = true, Padding = new Thickness(14, 7, 14, 7) };
+        var cancel = new Button { Content = Ui.Text("Отмена"), IsCancel = true, Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 7, 14, 7) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(load); buttons.Children.Add(cancel);
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(new TextBlock { Text = "Ссылка на " + title });
+        panel.Children.Add(new TextBlock { Text = Ui.Text("Ссылка на ") + title });
         panel.Children.Add(input); panel.Children.Add(error); panel.Children.Add(buttons);
-        var dialog = new Window { Owner = owner, Title = title + " по ссылке", Content = panel,
+        var dialog = new Window { Owner = owner, Title = title + Ui.Text(" по ссылке"), Content = panel,
             Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
             SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };

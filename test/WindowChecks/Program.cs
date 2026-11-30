@@ -146,6 +146,24 @@ internal static class Program
                 Check(!Field<System.Windows.Threading.DispatcherTimer>("controlsIdle").IsEnabled, "Exit stops idle timer");
             }
             Console.WriteLine("Проверки сворачивания EPG, полного экрана, скрытия и восстановления панели: OK");
+
+            var setLanguage = typeof(MainWindow).Assembly.GetType("IptvPlayer.Ui")!.GetMethod("SetLanguage", [typeof(string)])!;
+            setLanguage.Invoke(null, ["en"]);
+            try
+            {
+                var english = new MainWindow();
+                try
+                {
+                    Check(((MenuItem)english.FindName("OpenEpg")).Header.ToString() == "Programme guide" &&
+                        ((MenuItem)english.FindName("AddEpgSource")).Header.ToString() == "Add EPG source…" &&
+                        ((Button)english.FindName("RecordButton")).Content.ToString() == "● Record",
+                        "English is applied to XAML menus and playback controls");
+                    typeof(MainWindow).GetMethod("UpdateGuide", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(english, null);
+                    Check(((TextBlock)english.FindName("GuideTitle")).Text == "Select a channel", "English is applied to guide updates");
+                }
+                finally { english.Close(); }
+            }
+            finally { setLanguage.Invoke(null, ["ru"]); }
         }
         finally { window.Close(); application.Shutdown(); }
     }

@@ -35,13 +35,13 @@ public static class EpgUpdater
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
-            progress?.Report("Скачивание полного EPG…");
+            progress?.Report(Ui.Text("Скачивание полного EPG…"));
             using (var response = await client.GetAsync(sourceUrl,
                 HttpCompletionOption.ResponseHeadersRead, timeout.Token))
             {
                 response.EnsureSuccessStatusCode();
                 long limit = sourceUrl == TvteamUrl ? 1_000_000_000 : 256L * 1024 * 1024;
-                if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("Архив слишком большой.");
+                if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException(Ui.Text("Архив слишком большой."));
                 await using var source = await response.Content.ReadAsStreamAsync(timeout.Token);
                 await using var output = new FileStream(downloadPath, FileMode.CreateNew, FileAccess.Write);
                 var buffer = new byte[81920];
@@ -50,11 +50,11 @@ public static class EpgUpdater
                 while ((read = await source.ReadAsync(buffer, timeout.Token)) > 0)
                 {
                     downloaded += read;
-                    if (downloaded > limit) throw new InvalidDataException("Архив слишком большой.");
+                    if (downloaded > limit) throw new InvalidDataException(Ui.Text("Архив слишком большой."));
                     await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
                 }
             }
-            progress?.Report("Подготовка и проверка облегчённого EPG…");
+            progress?.Report(Ui.Text("Подготовка и проверка облегчённого EPG…"));
             return await Task.Run(() => InstallArchive(downloadPath, targetPath, DateTimeOffset.UtcNow, timeout.Token), timeout.Token);
         }
         finally { if (File.Exists(downloadPath)) File.Delete(downloadPath); }
@@ -88,7 +88,7 @@ public static class EpgUpdater
             {
                 cancellation.ThrowIfCancellationRequested();
                 reader.MoveToContent();
-                if (reader.Name != "tv") throw new InvalidDataException("Ожидался XMLTV.");
+                if (reader.Name != "tv") throw new InvalidDataException(Ui.Text("Ожидался XMLTV."));
                 writer.WriteStartDocument();
                 writer.WriteStartElement("tv");
                 while (reader.Read())
@@ -120,7 +120,7 @@ public static class EpgUpdater
                 writer.WriteEndDocument();
             }
             if (count == 0 || !upcomingIds.Overlaps(ids))
-                throw new InvalidDataException("Нет актуальной программы передач.");
+                throw new InvalidDataException(Ui.Text("Нет актуальной программы передач."));
             var guide = Epg.Read(temporary);
             cancellation.ThrowIfCancellationRequested();
             // Заменяем только проверенный производный файл; полные исходники не изменяем.

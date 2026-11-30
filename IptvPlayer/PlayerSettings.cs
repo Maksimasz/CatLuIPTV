@@ -44,7 +44,7 @@ public sealed class SavedPlaylist : INotifyPropertyChanged
     }
     [JsonIgnore]
     public string ProviderEpgDisplay => ProviderEpgUrl ??
-        (EpgStatus == PlaylistEpgStatus.Missing ? "В плейлисте нет ссылки на EPG" : "Ссылка ещё не определена");
+        (EpgStatus == PlaylistEpgStatus.Missing ? Ui.Text("В плейлисте нет ссылки на EPG") : Ui.Text("Ссылка ещё не определена"));
     public string? BackupEpgSource
     {
         get => backupEpgSource;
@@ -69,7 +69,7 @@ public sealed class SavedPlaylist : INotifyPropertyChanged
         }
     }
     [JsonIgnore]
-    public string EpgSourceText => $"Поставщик: {(Uri.TryCreate(ProviderEpgUrl, UriKind.Absolute, out var provider) ? provider.Host : "—")} · Резерв: " +
+    public string EpgSourceText => Ui.Format($"Поставщик: {(Uri.TryCreate(ProviderEpgUrl, UriKind.Absolute, out var provider) ? provider.Host : "—")} · Резерв: ") +
         (BackupEpgSource is { Length: > 0 } address
             ? (Uri.TryCreate(address, UriKind.Absolute, out var source) && !source.IsFile ? source.Host : Path.GetFileName(address)) +
                 (backupEpgState is null ? "" : $" ({backupEpgState})") : "—");
@@ -96,13 +96,13 @@ public sealed class SavedPlaylist : INotifyPropertyChanged
         }
     }
     [JsonIgnore]
-    public string EpgStatusText => CheckingEpg ? "Проверяем EPG поставщика…" : EpgStatus switch
+    public string EpgStatusText => CheckingEpg ? Ui.Text("Проверяем EPG поставщика…") : EpgStatus switch
     {
-        PlaylistEpgStatus.Missing => "Ссылка на EPG поставщика не найдена",
-        PlaylistEpgStatus.Connected => "EPG поставщика подключён",
-        PlaylistEpgStatus.Cached => "EPG поставщика подключён из сохранённой копии",
-        PlaylistEpgStatus.Unavailable => "Ссылка на EPG найдена, источник недоступен",
-        _ => "EPG поставщика будет проверен при открытии"
+        PlaylistEpgStatus.Missing => Ui.Text("Ссылка на EPG поставщика не найдена"),
+        PlaylistEpgStatus.Connected => Ui.Text("EPG поставщика подключён"),
+        PlaylistEpgStatus.Cached => Ui.Text("EPG поставщика подключён из сохранённой копии"),
+        PlaylistEpgStatus.Unavailable => Ui.Text("Ссылка на EPG найдена, источник недоступен"),
+        _ => Ui.Text("EPG поставщика будет проверен при открытии")
     };
     public event PropertyChangedEventHandler? PropertyChanged;
     public override string ToString() => Name;
@@ -128,6 +128,7 @@ public sealed class PlayerSettings
     public HashSet<FavoriteChannel> Favorites { get; set; } = [];
     public string? SelectedGroup { get; set; }
     public bool FavoritesOnly { get; set; }
+    public string Language { get; set; } = "ru";
     public bool ShowVideoClock { get; set; }
     public VideoClockCorner ClockCorner { get; set; }
     public bool AutoRefreshPlaylists { get; set; } = true;
@@ -156,7 +157,7 @@ public sealed class PlayerSettings
         settings.ProgrammeTimers ??= [];
         // Migrate the previously configured playlist without exposing tokens in its name.
         if (settings.Playlists.Count == 0 && !string.IsNullOrWhiteSpace(settings.PlaylistPath))
-            settings.Playlists.Add(new SavedPlaylist { Name = "Мой плейлист", Source = settings.PlaylistPath });
+            settings.Playlists.Add(new SavedPlaylist { Name = Ui.Text("Мой плейлист"), Source = settings.PlaylistPath });
         var active = settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) ?? settings.Playlists.FirstOrDefault();
         settings.ActivePlaylistId = active?.Id;
         settings.PlaylistPath = active?.Source;

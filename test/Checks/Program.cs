@@ -95,6 +95,7 @@ try
     var saved = new PlayerSettings { PlaylistPath = "local.m3u8", EpgPath = "local.xml.gz", ChannelName = "Тест", ChannelGroup = "Новости", LiveBufferSeconds = 60 };
     saved.AutoRefreshPlaylists = false;
     saved.ShowVideoClock = true;
+    saved.Language = "en";
     saved.ClockCorner = VideoClockCorner.BottomLeft;
     var bookmark = new ArchiveBookmark("synthetic-key", DateTimeOffset.UtcNow, 120);
     saved.ArchiveBookmarks.Add(bookmark);
@@ -108,6 +109,7 @@ try
     var restored = PlayerSettings.Read(settingsFile);
     Check(restored.LiveBufferSeconds == 60, "Live buffer settings round trip");
     Check(restored.ShowVideoClock && restored.ClockCorner == VideoClockCorner.BottomLeft, "Video clock settings round trip");
+    Check(restored.Language == "en" && defaults.Language == "ru", "Language preference round trip");
     Check(!restored.AutoRefreshPlaylists && restored.ArchiveBookmarks.Single() == bookmark, "Playlist refresh and archive bookmark round trip");
     Check(restored.RecentViews.Single().Title == "Updated programme", "Viewing history is saved without duplicate entries");
     Check(restored.ProgrammeTimers.Single() == timer && restored.ProgrammeTimers.Single().IsRecording, "Programme timer round trip");
@@ -123,6 +125,30 @@ try
     Console.WriteLine("Проверки сохранения настроек: OK");
 }
 finally { File.Delete(settingsFile); }
+
+var localizationFixture = Directory.CreateTempSubdirectory("catlu-locales-");
+try
+{
+    Ui.SetLanguage("en");
+    Check(!Ui.NeedsRestart("en") && Ui.NeedsRestart("ru"), "The restart reminder compares with the running language");
+    Check(Ui.Text("Плейлисты") == "Playlists" && Ui.Format($"Найдено: {3}") == "Found: 3", "Built-in English language");
+    Check(Ui.Format($"Продолжить «{"Film"}» с {TimeSpan.FromSeconds(90):hh\\:mm\\:ss}?\n\n") ==
+        "Resume “Film” at 00:01:30?\n\n", "Translated timer formats preserve escaped separators");
+    File.WriteAllText(Path.Combine(localizationFixture.FullName, "fr.json"),
+        """{"name":"Français","strings":{"Плейлисты":"Listes","Найдено: {0}":"Trouvés : {0}"}}""");
+    Check(Ui.Languages(localizationFixture.FullName).Any(language => language.Code == "fr" && language.Name == "Français"),
+        "External language is listed");
+    Ui.SetLanguage("fr", localizationFixture.FullName);
+    Check(Ui.Text("Плейлисты") == "Listes" && Ui.Format($"Найдено: {2}") == "Trouvés : 2" &&
+        Ui.Text("Настройки") == "Настройки", "External translation with Russian fallback");
+    Ui.SetLanguage("absent", localizationFixture.FullName);
+    Check(!Ui.NeedsRestart("ru"), "Unavailable languages fall back to Russian");
+}
+finally
+{
+    Ui.SetLanguage("ru");
+    localizationFixture.Delete(recursive: true);
+}
 
 UpdateChecks.Run();
 if (args.Length == 2 && args[0] == "--update-epg")

@@ -1,6 +1,7 @@
 <Window x:Class="IptvPlayer.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:IptvPlayer"
  xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
  Title="CatLu IPTV" Icon="Assets/catlu.ico" Width="1280" Height="800" MinWidth="960" MinHeight="620"
  Background="#111418" Foreground="#ECEEF2" FontFamily="Segoe UI" FontSize="14" PreviewKeyDown="Window_KeyDown">
@@ -75,16 +76,16 @@
   <Grid x:Name="TopBar" DockPanel.Dock="Top" Margin="0,0,0,16">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-    <Image Source="Assets/catlu.png" Width="32" Height="32" Margin="0,0,10,0" AutomationProperties.Name="Кот CatLu"/>
+    <Image Source="Assets/catlu.png" Width="32" Height="32" Margin="0,0,10,0" AutomationProperties.Name="{local:UiText 'Кот CatLu'}"/>
     <TextBlock Text="CatLu IPTV" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,22,0"/>
-    <Button Content="☰  Каналы" Click="ToggleChannels_Click"/>
-    <Button x:Name="AppUpdateLink" Visibility="Collapsed" Click="AboutPlayer_Click" Background="Transparent" Foreground="{StaticResource Accent}" Margin="8,0,0,0" Padding="8,9" ToolTip="Открыть сведения об обновлении">
+    <Button Content="{local:UiText '☰  Каналы'}" Click="ToggleChannels_Click"/>
+    <Button x:Name="AppUpdateLink" Visibility="Collapsed" Click="AboutPlayer_Click" Background="Transparent" Foreground="{StaticResource Accent}" Margin="8,0,0,0" Padding="8,9" ToolTip="{local:UiText 'Открыть сведения об обновлении'}">
      <TextBlock x:Name="AppUpdateLabel" TextDecorations="Underline"/>
     </Button>
    </StackPanel>
    <StackPanel Grid.Column="1" Orientation="Horizontal">
-    <Button Content="Программы" Click="ToggleGuide_Click" Margin="0,0,8,0"/>
-    <Button x:Name="SourcesButton" Content="⚙" Click="Sources_Click" FontSize="18" Padding="12,6" ToolTip="Настройки" AutomationProperties.Name="Настройки">
+    <Button Content="{local:UiText 'Программы'}" Click="ToggleGuide_Click" Margin="0,0,8,0"/>
+    <Button x:Name="SourcesButton" Content="⚙" Click="Sources_Click" FontSize="18" Padding="12,6" ToolTip="{local:UiText 'Настройки'}" AutomationProperties.Name="{local:UiText 'Настройки'}">
      <Button.ContextMenu>
       <ContextMenu Background="#252A32" Foreground="#ECEEF2" BorderThickness="0" Padding="4" HasDropShadow="False">
        <ContextMenu.Template>
@@ -133,43 +134,43 @@
          </Style.Triggers>
         </Style>
        </ContextMenu.Resources>
-       <MenuItem x:Name="PlaylistMenu" Header="Плейлисты">
-        <MenuItem x:Name="OpenPlaylist" Header="Управление плейлистами…" Click="Playlists_Click"/>
-        <MenuItem x:Name="RefreshPlaylist" Header="Обновить выбранный плейлист" Click="RefreshPlaylist_Click"/>
-        <MenuItem x:Name="RefreshAllPlaylists" Header="Обновить все плейлисты" Click="RefreshAllPlaylists_Click"/>
-        <MenuItem x:Name="AutoRefreshPlaylists" Header="Автообновление каждые 6 часов" IsCheckable="True" Click="AutoRefreshPlaylists_Click"/>
+       <MenuItem x:Name="PlaylistMenu" Header="{local:UiText 'Плейлисты'}">
+        <MenuItem x:Name="OpenPlaylist" Header="{local:UiText 'Управление плейлистами…'}" Click="Playlists_Click"/>
+        <MenuItem x:Name="RefreshPlaylist" Header="{local:UiText 'Обновить выбранный плейлист'}" Click="RefreshPlaylist_Click"/>
+        <MenuItem x:Name="RefreshAllPlaylists" Header="{local:UiText 'Обновить все плейлисты'}" Click="RefreshAllPlaylists_Click"/>
+        <MenuItem x:Name="AutoRefreshPlaylists" Header="{local:UiText 'Автообновление каждые 6 часов'}" IsCheckable="True" Click="AutoRefreshPlaylists_Click"/>
        </MenuItem>
-       <MenuItem x:Name="OpenEpg" Header="Программа передач">
-        <MenuItem x:Name="AddEpgSource" Header="Добавить новый источник EPG…" Click="AddEpgSource_Click"/>
-        <MenuItem x:Name="PlaylistEpgSources" Header="Управление EPG…" Click="PlaylistEpgSources_Click"/>
-        <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
+       <MenuItem x:Name="OpenEpg" Header="{local:UiText 'Программа передач'}">
+        <MenuItem x:Name="AddEpgSource" Header="{local:UiText 'Добавить новый источник EPG…'}" Click="AddEpgSource_Click"/>
+        <MenuItem x:Name="PlaylistEpgSources" Header="{local:UiText 'Управление EPG…'}" Click="PlaylistEpgSources_Click"/>
+        <MenuItem x:Name="RefreshEpg" Header="{local:UiText 'Обновить EPG'}" Click="RefreshEpg_Click"/>
        </MenuItem>
-       <MenuItem x:Name="OpenPlayerSettings" Header="Настройки плеера…" Click="PlayerSettings_Click"/>
-       <MenuItem x:Name="PlaybackTimersMenu" Header="Таймеры…" Click="PlaybackTimers_Click"/>
-       <MenuItem x:Name="RecentViews" Header="Недавно просмотренные…" Click="RecentViews_Click"/>
-       <MenuItem x:Name="AboutPlayer" Header="О плеере…" Click="AboutPlayer_Click"/>
+       <MenuItem x:Name="OpenPlayerSettings" Header="{local:UiText 'Настройки плеера…'}" Click="PlayerSettings_Click"/>
+       <MenuItem x:Name="PlaybackTimersMenu" Header="{local:UiText 'Таймеры…'}" Click="PlaybackTimers_Click"/>
+       <MenuItem x:Name="RecentViews" Header="{local:UiText 'Недавно просмотренные…'}" Click="RecentViews_Click"/>
+       <MenuItem x:Name="AboutPlayer" Header="{local:UiText 'О плеере…'}" Click="AboutPlayer_Click"/>
       </ContextMenu>
      </Button.ContextMenu>
     </Button>
    </StackPanel>
   </Grid>
-  <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Text="Загрузка…" Foreground="#A3AAB5" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"/>
+  <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Text="{local:UiText 'Загрузка…'}" Foreground="#A3AAB5" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"/>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="ChannelsColumn" Width="0"/><ColumnDefinition Width="*"/><ColumnDefinition x:Name="GuideGapColumn" Width="12"/><ColumnDefinition x:Name="GuideColumn" Width="350"/></Grid.ColumnDefinitions>
    <Border Grid.Column="0" Background="#20252C" CornerRadius="6" Margin="0,0,12,0" ClipToBounds="True">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top" Margin="12">
-      <TextBlock Text="Плейлист" Foreground="#A3AAB5" FontSize="11" Margin="0,0,0,6"/>
-      <ComboBox x:Name="PlaylistSelector" SelectionChanged="PlaylistSelector_Changed" DisplayMemberPath="Name" Margin="0,0,0,14" Foreground="#ECEEF2" AutomationProperties.Name="Выбор плейлиста"/>
+      <TextBlock Text="{local:UiText 'Плейлист'}" Foreground="#A3AAB5" FontSize="11" Margin="0,0,0,6"/>
+      <ComboBox x:Name="PlaylistSelector" SelectionChanged="PlaylistSelector_Changed" DisplayMemberPath="Name" Margin="0,0,0,14" Foreground="#ECEEF2" AutomationProperties.Name="{local:UiText 'Выбор плейлиста'}"/>
 
-      <TextBlock Text="КАНАЛЫ" Foreground="#A3AAB5" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,9"/>
-      <ComboBox x:Name="Groups" SelectionChanged="Filters_Changed" Margin="0,0,0,9" Background="#252A32" Foreground="#ECEEF2" Padding="8" AutomationProperties.Name="Группа каналов"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}"/></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-      <CheckBox x:Name="FavoritesOnly" Content="★ Только избранные" Foreground="{StaticResource Accent}" Checked="Filters_Changed" Unchecked="Filters_Changed" Margin="0,0,0,10"/>
-      <TextBox x:Name="Search" TextChanged="Search_Changed" Background="#15191F" Foreground="#ECEEF2" CaretBrush="{StaticResource Accent}" BorderBrush="#444B55" Padding="8" AutomationProperties.Name="Поиск по всем плейлистам" ToolTip="Поиск по названию или группе во всех плейлистах"/>
+      <TextBlock Text="{local:UiText 'КАНАЛЫ'}" Foreground="#A3AAB5" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,9"/>
+      <ComboBox x:Name="Groups" SelectionChanged="Filters_Changed" Margin="0,0,0,9" Background="#252A32" Foreground="#ECEEF2" Padding="8" AutomationProperties.Name="{local:UiText 'Группа каналов'}"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}"/></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+      <CheckBox x:Name="FavoritesOnly" Content="{local:UiText '★ Только избранные'}" Foreground="{StaticResource Accent}" Checked="Filters_Changed" Unchecked="Filters_Changed" Margin="0,0,0,10"/>
+      <TextBox x:Name="Search" TextChanged="Search_Changed" Background="#15191F" Foreground="#ECEEF2" CaretBrush="{StaticResource Accent}" BorderBrush="#444B55" Padding="8" AutomationProperties.Name="{local:UiText 'Поиск по всем плейлистам'}" ToolTip="{local:UiText 'Поиск по названию или группе во всех плейлистах'}"/>
       <TextBlock x:Name="ChannelCount" FontSize="11" Foreground="#A3AAB5" Margin="0,8,0,0"/>
      </StackPanel>
-     <TextBlock x:Name="ChannelsEmpty" DockPanel.Dock="Top" Text="Каналы не найдены. Измените группу или фильтры." Foreground="#A3AAB5" Margin="12,6" TextWrapping="Wrap" Visibility="Collapsed"/>
-     <ListBox x:Name="Channels" SelectionChanged="Channel_Changed" MouseDoubleClick="Channel_DoubleClick" AutomationProperties.Name="Каналы">
+     <TextBlock x:Name="ChannelsEmpty" DockPanel.Dock="Top" Text="{local:UiText 'Каналы не найдены. Измените группу или фильтры.'}" Foreground="#A3AAB5" Margin="12,6" TextWrapping="Wrap" Visibility="Collapsed"/>
+     <ListBox x:Name="Channels" SelectionChanged="Channel_Changed" MouseDoubleClick="Channel_DoubleClick" AutomationProperties.Name="{local:UiText 'Каналы'}">
       <ListBox.ItemTemplate><DataTemplate>
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -182,7 +183,7 @@
           </Style.Triggers></Style></TextBlock.Style>
          </TextBlock>
         </StackPanel>
-        <Button Grid.Column="1" Content="{Binding FavoriteGlyph}" Click="Favorite_Click" Foreground="{StaticResource Accent}" Background="Transparent" FontSize="20" Padding="4,2" VerticalAlignment="Center" ToolTip="Добавить или убрать из избранного" AutomationProperties.Name="{Binding Name, StringFormat='Избранное: {0}'}"/>
+        <Button Grid.Column="1" Content="{Binding FavoriteGlyph}" Click="Favorite_Click" Foreground="{StaticResource Accent}" Background="Transparent" FontSize="20" Padding="4,2" VerticalAlignment="Center" ToolTip="{local:UiText 'Добавить или убрать из избранного'}" AutomationProperties.Name="{Binding Name, StringFormat={local:UiText 'Избранное: {0}'}}"/>
        </Grid>
       </DataTemplate></ListBox.ItemTemplate>
      </ListBox>
@@ -200,7 +201,7 @@
        <Border x:Name="VideoClock" Background="#80111418" CornerRadius="6" Padding="10,5" Margin="16"
                HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
         <TextBlock x:Name="VideoClockText" FontSize="18" FontWeight="SemiBold" Foreground="#F4F5F7"
-                   AutomationProperties.Name="Текущее время"/>
+                   AutomationProperties.Name="{local:UiText 'Текущее время'}"/>
        </Border>
       </Grid>
      </vlc:VideoView>
@@ -209,28 +210,28 @@
        <StackPanel Margin="18,14,18,16">
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <TextBlock x:Name="CurrentChannel" Text="Выберите канал" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-       <TextBlock x:Name="PlaybackState" Grid.Column="1" Text="Остановлено" Foreground="#A3AAB5" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"/>
+       <TextBlock x:Name="CurrentChannel" Text="{local:UiText 'Выберите канал'}" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+       <TextBlock x:Name="PlaybackState" Grid.Column="1" Text="{local:UiText 'Остановлено'}" Foreground="#A3AAB5" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"/>
       </Grid>
-      <TextBlock x:Name="NowTitle" Text="Откройте список каналов" Foreground="{StaticResource Accent}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="NowTitle" Text="{local:UiText 'Откройте список каналов'}" Foreground="{StaticResource Accent}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
       <TextBlock x:Name="NextTitle" Foreground="#ADB4BF" FontSize="12" Margin="0,4,0,12" TextTrimming="CharacterEllipsis"/>
       <Grid Margin="0,0,0,14">
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <TextBlock x:Name="ProgrammeStart" Text="—" Foreground="{StaticResource Accent}" FontSize="12"/>
-       <ProgressBar x:Name="ProgrammeProgress" Grid.Column="1" Height="3" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="100" Background="#505660" Foreground="{StaticResource Accent}" BorderThickness="0" AutomationProperties.Name="Ход текущей передачи"/>
+       <ProgressBar x:Name="ProgrammeProgress" Grid.Column="1" Height="3" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="100" Background="#505660" Foreground="{StaticResource Accent}" BorderThickness="0" AutomationProperties.Name="{local:UiText 'Ход текущей передачи'}"/>
        <TextBlock x:Name="ProgrammeEnd" Grid.Column="2" Text="—" Foreground="#ADB4BF" FontSize="12"/>
       </Grid>
       <WrapPanel>
-       <Button Content="▶" Click="Play_Click" Background="{StaticResource Accent}" Foreground="#14171B" Padding="16,9" FontSize="17" ToolTip="Воспроизвести" AutomationProperties.Name="Воспроизвести"/>
-       <Button Content="Ⅱ" Click="Pause_Click" Margin="8,0,0,0" FontSize="17" ToolTip="Пауза / продолжить" AutomationProperties.Name="Пауза или продолжить"/>
-       <Button Content="■" Click="Stop_Click" Margin="8,0,0,0" FontSize="17" ToolTip="Остановить" AutomationProperties.Name="Остановить"/>
-       <TextBlock Text="♪" Foreground="#ADB4BF" VerticalAlignment="Center" Margin="18,0,8,0" ToolTip="Громкость"/>
-       <Slider x:Name="Volume" Width="80" Minimum="0" Maximum="100" Value="70" ValueChanged="Volume_Changed" VerticalAlignment="Center" AutomationProperties.Name="Громкость"/>
-       <Button x:Name="FullscreenButton" Content="⛶" Click="Fullscreen_Click" Margin="12,0,0,0" FontSize="19" Padding="10,7" ToolTip="Полный экран (F11), выход — Esc" AutomationProperties.Name="Полный экран"/>
-       <Button x:Name="RecordButton" Content="● Запись" Click="Record_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="Записать текущий эфир в TS"/>
+       <Button Content="▶" Click="Play_Click" Background="{StaticResource Accent}" Foreground="#14171B" Padding="16,9" FontSize="17" ToolTip="{local:UiText 'Воспроизвести'}" AutomationProperties.Name="{local:UiText 'Воспроизвести'}"/>
+       <Button Content="Ⅱ" Click="Pause_Click" Margin="8,0,0,0" FontSize="17" ToolTip="{local:UiText 'Пауза / продолжить'}" AutomationProperties.Name="{local:UiText 'Пауза или продолжить'}"/>
+       <Button Content="■" Click="Stop_Click" Margin="8,0,0,0" FontSize="17" ToolTip="{local:UiText 'Остановить'}" AutomationProperties.Name="{local:UiText 'Остановить'}"/>
+       <TextBlock Text="♪" Foreground="#ADB4BF" VerticalAlignment="Center" Margin="18,0,8,0" ToolTip="{local:UiText 'Громкость'}"/>
+       <Slider x:Name="Volume" Width="80" Minimum="0" Maximum="100" Value="70" ValueChanged="Volume_Changed" VerticalAlignment="Center" AutomationProperties.Name="{local:UiText 'Громкость'}"/>
+       <Button x:Name="FullscreenButton" Content="⛶" Click="Fullscreen_Click" Margin="12,0,0,0" FontSize="19" Padding="10,7" ToolTip="{local:UiText 'Полный экран (F11), выход — Esc'}" AutomationProperties.Name="{local:UiText 'Полный экран'}"/>
+       <Button x:Name="RecordButton" Content="{local:UiText '● Запись'}" Click="Record_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Записать текущий эфир в TS'}"/>
        <StackPanel x:Name="ArchiveSeekControls" Orientation="Horizontal" Visibility="Collapsed">
-        <Button Content="−30 с" Click="ArchiveBack_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="Назад на 30 секунд" AutomationProperties.Name="Архив: назад на 30 секунд"/>
-        <Button Content="+30 с" Click="ArchiveForward_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="Вперёд на 30 секунд" AutomationProperties.Name="Архив: вперёд на 30 секунд"/>
+        <Button Content="{local:UiText '−30 с'}" Click="ArchiveBack_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Назад на 30 секунд'}" AutomationProperties.Name="{local:UiText 'Архив: назад на 30 секунд'}"/>
+        <Button Content="{local:UiText '+30 с'}" Click="ArchiveForward_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Вперёд на 30 секунд'}" AutomationProperties.Name="{local:UiText 'Архив: вперёд на 30 секунд'}"/>
        </StackPanel>
       </WrapPanel>
       <TextBlock x:Name="RecordingInfo" Visibility="Collapsed" Foreground="#EF8585" FontSize="12" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
@@ -242,22 +243,22 @@
    <Border Grid.Column="3" Background="#20252C" CornerRadius="6" ClipToBounds="True">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top" Margin="16,15">
-      <TextBlock Text="ПРОГРАММА ПЕРЕДАЧ" FontSize="11" FontWeight="SemiBold" Foreground="#A3AAB5"/>
-      <TextBlock x:Name="GuideTitle" Text="Выберите канал" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" TextWrapping="Wrap"/>
-      <TextBlock Text="Время вашего компьютера" FontSize="11" Foreground="#8D96A3" Margin="0,5,0,0"/>
+      <TextBlock Text="{local:UiText 'ПРОГРАММА ПЕРЕДАЧ'}" FontSize="11" FontWeight="SemiBold" Foreground="#A3AAB5"/>
+      <TextBlock x:Name="GuideTitle" Text="{local:UiText 'Выберите канал'}" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" TextWrapping="Wrap"/>
+      <TextBlock Text="{local:UiText 'Время вашего компьютера'}" FontSize="11" Foreground="#8D96A3" Margin="0,5,0,0"/>
      </StackPanel>
      <StackPanel DockPanel.Dock="Top" Margin="16,0,16,10">
       <StackPanel Orientation="Horizontal">
-       <Button x:Name="ArchiveToggle" Content="Архив" Click="ArchiveToggle_Click" Padding="12,7" ToolTip="Прошедшие передачи выбранного канала"/>
-       <Button x:Name="LiveButton" Content="В эфир" Click="Live_Click" Padding="12,7" Margin="8,0,0,0" Visibility="Collapsed"/>
+       <Button x:Name="ArchiveToggle" Content="{local:UiText 'Архив'}" Click="ArchiveToggle_Click" Padding="12,7" ToolTip="{local:UiText 'Прошедшие передачи выбранного канала'}"/>
+       <Button x:Name="LiveButton" Content="{local:UiText 'В эфир'}" Click="Live_Click" Padding="12,7" Margin="8,0,0,0" Visibility="Collapsed"/>
       </StackPanel>
-      <ComboBox x:Name="ArchiveDate" Visibility="Collapsed" SelectionChanged="ArchiveDate_Changed" DisplayMemberPath="Label" Foreground="#ECEEF2" Margin="0,8,0,0" AutomationProperties.Name="День архива"/>
-      <Button x:Name="ReplayButton" Content="Смотреть передачу" Click="Replay_Click" Visibility="Collapsed" Padding="12,7" Margin="0,8,0,0"/>
-      <Button Content="Таймер передачи…" Click="ProgrammeTimer_Click" HorizontalAlignment="Left" Padding="12,7" Margin="0,8,0,0"/>
+      <ComboBox x:Name="ArchiveDate" Visibility="Collapsed" SelectionChanged="ArchiveDate_Changed" DisplayMemberPath="Label" Foreground="#ECEEF2" Margin="0,8,0,0" AutomationProperties.Name="{local:UiText 'День архива'}"/>
+      <Button x:Name="ReplayButton" Content="{local:UiText 'Смотреть передачу'}" Click="Replay_Click" Visibility="Collapsed" Padding="12,7" Margin="0,8,0,0"/>
+      <Button Content="{local:UiText 'Таймер передачи…'}" Click="ProgrammeTimer_Click" HorizontalAlignment="Left" Padding="12,7" Margin="0,8,0,0"/>
       <TextBlock x:Name="ArchiveHint" Foreground="#A3AAB5" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
      </StackPanel>
      <TextBlock x:Name="GuideEmpty" DockPanel.Dock="Top" Margin="16,8" Foreground="#A3AAB5" TextWrapping="Wrap"/>
-     <ListBox MouseDoubleClick="Archive_DoubleClick" PreviewKeyDown="Archive_KeyDown" x:Name="Guide" AutomationProperties.Name="Программа передач">
+     <ListBox MouseDoubleClick="Archive_DoubleClick" PreviewKeyDown="Archive_KeyDown" x:Name="Guide" AutomationProperties.Name="{local:UiText 'Программа передач'}">
       <ListBox.ItemTemplate><DataTemplate>
        <StackPanel>
         <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,5"/>
@@ -266,7 +267,7 @@
          <TextBlock Text="{Binding TimeRange}" FontSize="12" Foreground="#B5BBC5"/>
          <TextBlock Grid.Column="1" Text="{Binding Duration}" FontSize="12" Foreground="#B5BBC5" Margin="8,0,0,0"/>
         </Grid>
-        <TextBlock x:Name="CurrentBadge" Text="Сейчас в эфире" Foreground="{StaticResource Accent}" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed"/>
+        <TextBlock x:Name="CurrentBadge" Text="{local:UiText 'Сейчас в эфире'}" Foreground="{StaticResource Accent}" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed"/>
        </StackPanel>
        <DataTemplate.Triggers><DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter TargetName="CurrentBadge" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers>
       </DataTemplate></ListBox.ItemTemplate>

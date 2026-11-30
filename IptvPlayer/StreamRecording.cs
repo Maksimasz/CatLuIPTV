@@ -17,7 +17,7 @@ public sealed class StreamRecording : IDisposable
     public StreamRecording(LibVLC vlc, Uri source, string destination)
     {
         Destination = Path.GetFullPath(destination);
-        if (File.Exists(Destination)) throw new IOException("Файл уже существует. Выберите другое имя.");
+        if (File.Exists(Destination)) throw new IOException(Ui.Text("Файл уже существует. Выберите другое имя."));
         PartialPath = Path.Combine(Path.GetDirectoryName(Destination)!, Guid.NewGuid().ToString("N") + ".part.ts");
         using (File.Open(PartialPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
         recorder = new MediaPlayer(vlc);
@@ -29,7 +29,7 @@ public sealed class StreamRecording : IDisposable
             var path = PartialPath.Replace('\\', '/').Replace("'", "\\'");
             media.AddOption($":sout=#std{{access=file,mux=ts,dst='{path}'}}");
             media.AddOption(":no-sout-all");
-            if (!recorder.Play(media)) throw new IOException("Не удалось начать запись потока.");
+            if (!recorder.Play(media)) throw new IOException(Ui.Text("Не удалось начать запись потока."));
         }
         catch
         {
