@@ -10,14 +10,63 @@ public sealed record FavoriteChannel(string Name, string Group);
 
 public enum PlaylistEpgStatus { Unknown, Missing, Connected, Cached, Unavailable }
 public sealed record ArchiveBookmark(string StreamKey, DateTimeOffset Start, double Seconds);
+public sealed record RecentView(string PlaylistId, string StreamKey, string ChannelName, string Group,
+    string TvgId, DateTimeOffset? Start, DateTimeOffset? Stop, string? Title);
 
 public sealed class SavedPlaylist : INotifyPropertyChanged
 {
     private PlaylistEpgStatus epgStatus;
     private bool checkingEpg;
+    private string? providerEpgUrl;
+    private string? backupEpgSource;
+    private string? backupEpgState;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public string Source { get; set; } = "";
+    public List<string> BackupEpgSources { get; set; } = [];
+    public string? ProviderEpgUrl
+    {
+        get => providerEpgUrl;
+        set
+        {
+            if (providerEpgUrl == value) return;
+            providerEpgUrl = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderEpgUrl)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderEpgDisplay)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgSourceText)));
+        }
+    }
+    [JsonIgnore]
+    public string ProviderEpgDisplay => ProviderEpgUrl ??
+        (EpgStatus == PlaylistEpgStatus.Missing ? "В плейлисте нет ссылки на EPG" : "Ссылка ещё не определена");
+    public string? BackupEpgSource
+    {
+        get => backupEpgSource;
+        set
+        {
+            if (backupEpgSource == value) return;
+            backupEpgSource = value;
+            backupEpgState = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BackupEpgSource)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgSourceText)));
+        }
+    }
+    [JsonIgnore]
+    public string? BackupEpgState
+    {
+        get => backupEpgState;
+        set
+        {
+            if (backupEpgState == value) return;
+            backupEpgState = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgSourceText)));
+        }
+    }
+    [JsonIgnore]
+    public string EpgSourceText => $"Поставщик: {(Uri.TryCreate(ProviderEpgUrl, UriKind.Absolute, out var provider) ? provider.Host : "—")} · Резерв: " +
+        (BackupEpgSource is { Length: > 0 } address
+            ? (Uri.TryCreate(address, UriKind.Absolute, out var source) && !source.IsFile ? source.Host : Path.GetFileName(address)) +
+                (backupEpgState is null ? "" : $" ({backupEpgState})") : "—");
     public PlaylistEpgStatus EpgStatus
     {
         get => epgStatus;
@@ -26,6 +75,7 @@ public sealed class SavedPlaylist : INotifyPropertyChanged
             if (epgStatus == value) return;
             epgStatus = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EpgStatusText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderEpgDisplay)));
         }
     }
     [JsonIgnore]
@@ -66,6 +116,7 @@ public sealed class PlayerSettings
     public List<SavedPlaylist> Playlists { get; set; } = [];
     public string? ActivePlaylistId { get; set; }
     public string? EpgPath { get; set; } = AppPaths.EpgPath;
+    public List<string> SharedEpgSources { get; set; } = [];
     public string? ChannelName { get; set; }
     public string? ChannelGroup { get; set; }
     public HashSet<FavoriteChannel> Favorites { get; set; } = [];
@@ -73,6 +124,14 @@ public sealed class PlayerSettings
     public bool FavoritesOnly { get; set; }
     public bool AutoRefreshPlaylists { get; set; } = true;
     public List<ArchiveBookmark> ArchiveBookmarks { get; set; } = [];
+    public List<RecentView> RecentViews { get; set; } = [];
+
+    public void RememberView(RecentView view)
+    {
+        RecentViews.RemoveAll(item => item.PlaylistId == view.PlaylistId && item.StreamKey == view.StreamKey && item.Start == view.Start);
+        RecentViews.Insert(0, view);
+        if (RecentViews.Count > 50) RecentViews.RemoveRange(50, RecentViews.Count - 50);
+    }
 
     public static PlayerSettings Read(string path)
     {
@@ -81,7 +140,10 @@ public sealed class PlayerSettings
             : new PlayerSettings();
         settings.Favorites ??= [];
         settings.Playlists ??= [];
+        settings.SharedEpgSources ??= [];
+        foreach (var playlist in settings.Playlists) playlist.BackupEpgSources ??= [];
         settings.ArchiveBookmarks ??= [];
+        settings.RecentViews ??= [];
         // Migrate the previously configured playlist without exposing tokens in its name.
         if (settings.Playlists.Count == 0 && !string.IsNullOrWhiteSpace(settings.PlaylistPath))
             settings.Playlists.Add(new SavedPlaylist { Name = "Мой плейлист", Source = settings.PlaylistPath });

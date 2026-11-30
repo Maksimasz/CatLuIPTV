@@ -25,6 +25,26 @@ var flussonicSeek = recording with { Start = recording.Start.AddSeconds(30) };
 if (flussonic.ArchiveStream(flussonicSeek, archiveNow.AddSeconds(10)).AbsolutePath !=
     $"/group/channel/archive-{flussonicSeek.Start.ToUnixTimeSeconds()}-{duration - 30}.m3u8")
     throw new Exception("Flussonic archive seek preserves programme end");
+
+var alternatives = Playlist.Parse(new[] {
+    "#EXTM3U",
+    "#EXTINF:-1 tvg-id=\"news\" tvg-country=\"GB\" tvg-language=\"en\",Example HD",
+    "https://example.invalid/live",
+    "#EXTINF:-1 tvg-id=\"news\" tvg-country=\"GB\" tvg-language=\"en\",Example SD",
+    "https://example.invalid/backup",
+    "#EXTINF:-1 tvg-id=\"news\" tvg-country=\"US\" tvg-language=\"en\",Example HD",
+    "https://example.invalid/another-region",
+    "#EXTINF:-1 tvg-id=\"news\" tvg-country=\"GB\" tvg-language=\"fr\",Example HD",
+    "https://example.invalid/another-language",
+    "#EXTINF:-1,Example HD",
+    "https://example.invalid/name-only"
+});
+if (Playlist.MatchAlternative(alternatives[0], alternatives[0]) != 0 ||
+    Playlist.MatchAlternative(alternatives[0], alternatives[1]) != 2 ||
+    Playlist.MatchAlternative(alternatives[0], alternatives[2]) != 0 ||
+    Playlist.MatchAlternative(alternatives[0], alternatives[3]) != 0 ||
+    Playlist.MatchAlternative(alternatives[0], alternatives[4]) != 1)
+    throw new Exception("Live alternatives must account for identity, regional and language metadata");
 using (var archiveXml = new MemoryStream(Encoding.UTF8.GetBytes($"<tv><programme channel='replay' start='{recording.Start:yyyyMMddHHmmss} +0000' stop='{recording.Stop:yyyyMMddHHmmss} +0000'><title>Replay</title></programme></tv>")))
 {
     var archiveGuide = Epg.Parse(archiveXml);
@@ -75,10 +95,15 @@ try
     saved.AutoRefreshPlaylists = false;
     var bookmark = new ArchiveBookmark("synthetic-key", DateTimeOffset.UtcNow, 120);
     saved.ArchiveBookmarks.Add(bookmark);
+    var view = new RecentView("playlist", "synthetic-key", "Channel", "Group", "", bookmark.Start,
+        bookmark.Start.AddHours(1), "Programme");
+    saved.RememberView(view);
+    saved.RememberView(view with { Title = "Updated programme" });
     saved.Save(settingsFile);
     var restored = PlayerSettings.Read(settingsFile);
     Check(restored.LiveBufferSeconds == 60, "Live buffer settings round trip");
     Check(!restored.AutoRefreshPlaylists && restored.ArchiveBookmarks.Single() == bookmark, "Playlist refresh and archive bookmark round trip");
+    Check(restored.RecentViews.Single().Title == "Updated programme", "Viewing history is saved without duplicate entries");
     Check(restored.ChannelName == saved.ChannelName && restored.ChannelGroup == saved.ChannelGroup && restored.PlaylistPath == saved.PlaylistPath && restored.EpgPath == saved.EpgPath, "Settings round trip");
     Check(!File.ReadAllText(settingsFile).Contains("example.invalid"), "No stream URL in settings");
     saved.ChannelName = "Второй";

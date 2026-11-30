@@ -61,13 +61,15 @@ internal static class PlaylistChecks
             using (var writer = new StreamWriter(gzip))
                 writer.Write($"<tv><programme channel='provider' start='{now:yyyyMMddHHmmss} +0000' stop='{now.AddHours(1):yyyyMMddHHmmss} +0000'><title>Provider show</title></programme></tv>");
             var first = new SavedPlaylist { Name = "First", Source = files[0] };
-            var second = new SavedPlaylist { Name = "Second", Source = files[1] };
+            var second = new SavedPlaylist { Name = "Second", Source = files[1],
+                BackupEpgSource = epgUrl, BackupEpgSources = [epgUrl] };
             var channels = (ListBox)window.FindName("Channels");
             Check(Change(null, first));
             Check(first.EpgStatus == PlaylistEpgStatus.Missing);
             Check(channels.Items.Count == 1 && ((Channel)channels.Items[0]).Stream.AbsolutePath == "/0");
             Check(Change(null, second));
             Check(second.EpgStatus == PlaylistEpgStatus.Cached && !second.CheckingEpg);
+            Check(second.ProviderEpgUrl == epgUrl && first.ProviderEpgUrl is null);
             var guide = (Epg)type.GetField("epg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             Check(guide.Match((Channel)channels.Items[0]) == "playlist:provider");
             Check(settings.Playlists.Count == 2 && channels.Items.Count == 1 && ((Channel)channels.Items[0]).Stream.AbsolutePath == "/1");
@@ -119,6 +121,49 @@ internal static class PlaylistChecks
                 var restored = PlayerSettings.Read(settingsPath);
                 Check(restored.Playlists.Count == 2 && restored.ActivePlaylistId == second.Id && restored.PlaylistPath == second.Source);
                 Check(restored.Playlists[1].EpgStatus == PlaylistEpgStatus.Cached);
+                Check(restored.Playlists[1].BackupEpgSource == epgUrl && restored.Playlists[1].BackupEpgSources.Single() == epgUrl &&
+                    restored.Playlists[0].BackupEpgSource is null);
+                Check(restored.Playlists[1].ProviderEpgUrl == epgUrl);
+                var links = PlaylistManager.Create(window, [second], (_, _) => Task.FromResult(true));
+                var addressFields = ((Panel)links.Content).Children.OfType<TextBox>().Where(box => box.IsReadOnly).ToArray();
+                foreach (var field in addressFields) field.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+                Check(addressFields.Length == 2 && addressFields.All(box => box.Text == epgUrl));
+                links.Close();
+                var createSources = type.GetMethod("CreatePlaylistEpgSourcesDialog", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                settings.Playlists.Add(first);
+                settings.Playlists.Add(second);
+                var editorOwner = new Window { ShowInTaskbar = false, Resources = window.Resources };
+                _ = new System.Windows.Interop.WindowInteropHelper(editorOwner).EnsureHandle();
+                var editor = (Window)createSources.Invoke(window, [editorOwner, first])!;
+                var editorFields = ((Panel)editor.Content).Children;
+                var providerField = editorFields.OfType<TextBox>().Single(box => box.IsReadOnly);
+                var backupField = editorFields.OfType<TextBox>().Single(box => !box.IsReadOnly);
+                var presets = editorFields.OfType<ListBox>().Single();
+                Check(providerField.Text == "В плейлисте нет ссылки на EPG" && presets.Items.Contains(EpgUpdater.DefaultUrl));
+                presets.SelectedItem = EpgUpdater.DefaultUrl;
+                Check(backupField.Text == EpgUpdater.DefaultUrl);
+                var destinations = editorFields.OfType<ComboBox>().Single();
+                destinations.SelectedItem = destinations.Items.OfType<ComboBoxItem>().Single(item => ReferenceEquals(item.Tag, second));
+                Check(providerField.Text == epgUrl && backupField.Text == epgUrl);
+                editor.Close();
+                var createAdd = type.GetMethod("CreateAddEpgSourceDialog", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var addEpg = (Window)createAdd.Invoke(window, [editorOwner])!;
+                var addPanel = (Panel)addEpg.Content;
+                var addTargets = addPanel.Children.OfType<ComboBox>().Single();
+                Check(((ComboBoxItem)addTargets.SelectedItem).Tag is null);
+                var addAddress = addPanel.Children.OfType<TextBox>().Single();
+                addAddress.Text = epgUrl;
+                addTargets.SelectedItem = addTargets.Items.OfType<ComboBoxItem>().Single(item => ReferenceEquals(item.Tag, first));
+                Check(addAddress.Text == epgUrl);
+                var fileMode = addPanel.Children.OfType<Panel>().SelectMany(panel => panel.Children.OfType<RadioButton>())
+                    .Single(button => Equals(button.Content, "С диска"));
+                fileMode.IsChecked = true;
+                addAddress.Text = epgCache;
+                var connect = addPanel.Children.OfType<Button>().Single(button => Equals(button.Content, "Добавить"));
+                connect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(first.BackupEpgSource == epgCache && settings.EpgPath != epgCache);
+                editorOwner.Close();
+                settings.Playlists.Clear();
                 restored.Playlists.Clear(); restored.ActivePlaylistId = null; restored.PlaylistPath = null;
                 restored.Save(settingsPath);
                 Check(PlayerSettings.Read(settingsPath).Playlists.Count == 0);

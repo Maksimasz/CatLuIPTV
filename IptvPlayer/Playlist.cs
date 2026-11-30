@@ -47,6 +47,8 @@ public sealed class Channel : INotifyPropertyChanged
     }
     public string TvgId { get; init; } = "";
     public string TvgName { get; init; } = "";
+    public string TvgCountry { get; init; } = "";
+    public string TvgLanguage { get; init; } = "";
     public string Group { get; init; } = "";
     public string PlaylistName { get; set; } = "";
     private bool favorite;
@@ -71,6 +73,33 @@ public sealed record PlaylistData(List<Channel> Channels, string? EpgUrl);
 
 public static class Playlist
 {
+    public static int MatchAlternative(Channel current, Channel candidate)
+    {
+        if (current.Stream == candidate.Stream) return 0;
+        static string Normalize(string value) => Regex.Replace(value.Trim(), @"\s+", " ").ToUpperInvariant();
+        static string Name(string value) => Regex.Replace(Normalize(value), @"\b(?:FHD|UHD|HD|SD|4K|1080P|720P)\b", " ").Trim();
+        static string Region(Channel channel) => Normalize(channel.TvgCountry.Length > 0 ? channel.TvgCountry :
+            Regex.Match(channel.Name, @"\[([A-Za-z]{2})\]\s*$").Groups[1].Value);
+        static bool Conflict(string left, string right) => left.Length > 0 && right.Length > 0 && left != right;
+        var currentRegion = Region(current);
+        var candidateRegion = Region(candidate);
+        var currentLanguage = Normalize(current.TvgLanguage);
+        var candidateLanguage = Normalize(candidate.TvgLanguage);
+        if (Conflict(currentRegion, candidateRegion) || Conflict(currentLanguage, candidateLanguage)) return 0;
+
+        var currentName = Normalize(Name(current.Name));
+        var candidateName = Normalize(Name(candidate.Name));
+        var nameMatches = currentName.Length > 0 && currentName == candidateName;
+        var epgName = Normalize(Name(current.TvgName));
+        if (!nameMatches && (epgName.Length == 0 || epgName != Normalize(Name(candidate.TvgName)))) return 0;
+        var samePlaylistGroup = current.PlaylistName.Length > 0 && current.PlaylistName == candidate.PlaylistName &&
+            string.Equals(current.Group, candidate.Group, StringComparison.OrdinalIgnoreCase);
+        return nameMatches && current.TvgId.Trim().Length > 0 &&
+            string.Equals(current.TvgId.Trim(), candidate.TvgId.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            currentRegion == candidateRegion && currentLanguage == candidateLanguage &&
+            (samePlaylistGroup || (currentRegion.Length > 0 && currentLanguage.Length > 0)) ? 2 : 1;
+    }
+
     public static List<Channel> Filter(IEnumerable<Channel> channels, string query, string? group, bool favoritesOnly) =>
         channels.Where(c => (favoritesOnly || group is null || string.Equals(c.Group, group, StringComparison.OrdinalIgnoreCase)) &&
             (!favoritesOnly || c.IsFavorite) &&
@@ -122,7 +151,9 @@ public static class Playlist
                 var flussonic = Attr("catchup").Trim().ToLowerInvariant() is "fs" or "flussonic" or "flussonic-hls" or "flussonic-ts";
                 var archiveDays = int.TryParse(Attr(flussonic ? "catchup-days" : "tvg-rec"), out var days) ? Math.Clamp(days, 0, 365) : 0;
                 result.Add(new Channel { Name = string.IsNullOrWhiteSpace(name) ? "Канал без названия" : name,
-                    Stream = uri, ArchiveDays = archiveDays, FlussonicArchive = flussonic, TvgId = Attr("tvg-id"), TvgName = Attr("tvg-name"), Group = string.IsNullOrWhiteSpace(Attr("group-title")) ? group : Attr("group-title").Trim() });
+                    Stream = uri, ArchiveDays = archiveDays, FlussonicArchive = flussonic, TvgId = Attr("tvg-id"), TvgName = Attr("tvg-name"),
+                    TvgCountry = Attr("tvg-country"), TvgLanguage = Attr("tvg-language"),
+                    Group = string.IsNullOrWhiteSpace(Attr("group-title")) ? group : Attr("group-title").Trim() });
             }
             info = null;
         }

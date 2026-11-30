@@ -54,6 +54,14 @@ public static class ExtraChecks
         """);
         combined.SetPlaylistGuide(provider, local);
         Check(combined.Match(channel9) == "playlist:provider", "Provider schedule takes priority over regional sources");
+        var backup = Parse("""
+        <tv><channel id="us"><display-name>Example HD US</display-name></channel>
+        <programme channel="us" start="20991020120000 +0000" stop="20991020130000 +0000"><title>Backup programme</title></programme></tv>
+        """);
+        combined.SetPlaylistGuide(backup, local, backup: true);
+        Check(combined.Match(channel9) == "playlist:provider" && combined.Match(us) == "playlist-backup:us",
+            "Assigned backup fills gaps without replacing the playlist provider");
+        combined.SetPlaylistGuide(null, local, backup: true);
         Check(combined.Match(us) == "iptvx:us", "Regional schedule fills channels missing from the provider");
         combined.SetPlaylistGuide(null, local);
         Check(combined.Match(channel9) == "iptvx:nine", "Provider mapping is cleared when changing playlists");

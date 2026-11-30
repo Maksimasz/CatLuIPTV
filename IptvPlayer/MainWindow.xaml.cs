@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     private readonly Dictionary<SavedPlaylist, Task<PlaylistData?>> searchPlaylists = [];
     private Epg? epg;
     private Epg? playlistEpg;
+    private Epg? playlistBackupEpg;
+    private CancellationTokenSource? playlistBackupUpdate;
+    private string? loadedPlaylistBackupSource;
     private string? playlistEpgUrl;
     private CancellationTokenSource? playlistEpgUpdate;
     private Epg? defaultEpg;
@@ -52,6 +55,7 @@ public partial class MainWindow : Window
     private bool updatingEpg;
     private CancellationTokenSource? epgUpdateCancellation;
     private Channel? playingChannel;
+    private string? playingPlaylistId;
     private IReadOnlyList<Programme>? detachedPlaybackSchedule;
     private StreamRecording? streamRecording;
     private string recordingChannelName = "";
@@ -66,6 +70,9 @@ public partial class MainWindow : Window
     private bool liveReconnectEnabled;
     private bool playbackPaused;
     private int reconnectAttempts;
+    private int livePlaybackVersion;
+    private bool usedAutomaticAlternative;
+    private readonly HashSet<Uri> triedLiveStreams = [];
     private long lastLiveTime = -1;
     private long lastLiveOutput = -1;
     private long lastLiveProgress;
@@ -101,7 +108,11 @@ public partial class MainWindow : Window
             vlc = new LibVLC("--quiet", "--no-video-title-show");
             player = new MediaPlayer(vlc) { Volume = 70, EnableMouseInput = false, EnableKeyInput = false };
             Video.MediaPlayer = player;
-            player.Playing += (_, _) => SetPlaybackState("В эфире");
+            player.Playing += (_, _) =>
+            {
+                SetPlaybackState("В эфире");
+                _ = Dispatcher.BeginInvoke(RememberCurrentView);
+            };
             player.Paused += (_, _) => SetPlaybackState("Пауза");
             player.Stopped += (_, _) => SetPlaybackState("Остановлено");
             player.EndReached += (_, _) => SetPlaybackState("Завершено");
@@ -265,10 +276,11 @@ public partial class MainWindow : Window
 
     private void AttachSupplementalEpg()
     {
-        if (epg is null && playlistEpg is null && defaultEpg is null && israelEpg is null && regionalEpg is null &&
+        if (epg is null && playlistEpg is null && playlistBackupEpg is null && defaultEpg is null && israelEpg is null && regionalEpg is null &&
             bcuEpg is null && iptvxEpg is null && tvteamEpg is null) return;
         epg ??= new Epg();
         epg.SetPlaylistGuide(playlistEpg, channels);
+        epg.SetPlaylistGuide(playlistBackupEpg, channels, backup: true);
         if (HasCustomEpg && defaultEpg is not null) epg.AddDefault(defaultEpg, channels);
         if (israelEpg is not null) epg.AddIsrael(israelEpg, channels);
         if (regionalEpg is not null) epg.AddRegional(regionalEpg, channels);
@@ -332,6 +344,59 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task LoadPlaylistBackup(bool forceRefresh = false)
+    {
+        playlistBackupUpdate?.Cancel();
+        var active = settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId);
+        if (closed || active?.BackupEpgSource is not { } url) return;
+        if (url == playlistEpgUrl)
+        {
+            active.BackupEpgState = "совпадает с источником поставщика";
+            return;
+        }
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        playlistBackupUpdate = cancellation;
+        var token = cancellation.Token;
+        active.BackupEpgState = "проверяем";
+        void Apply(Epg guide)
+        {
+            if (closed || token.IsCancellationRequested || active.Id != settings.ActivePlaylistId || active.BackupEpgSource != url) return;
+            playlistBackupEpg = guide;
+            loadedPlaylistBackupSource = url;
+            epg ??= new Epg();
+            epg.SetPlaylistGuide(guide, channels, backup: true);
+            UpdateGuide();
+        }
+        try
+        {
+            if (!RemoteSource.IsUrl(url))
+            {
+                Apply(await Task.Run(() => Epg.Read(url), token));
+                return;
+            }
+            var cache = RemoteSource.CachePath(url, ".xml.gz");
+            if (playlistBackupEpg is null && File.Exists(cache))
+            {
+                try { Apply(await Task.Run(() => Epg.Read(cache), token)); }
+                catch (IOException) { }
+                catch (System.Xml.XmlException) { }
+            }
+            token.ThrowIfCancellationRequested();
+            if (forceRefresh || playlistBackupEpg is null || EpgUpdater.NeedsUpdate(cache, DateTimeOffset.UtcNow))
+                Apply((await EpgUpdater.UpdateAsync(cache, cancellation: token, sourceUrl: url)).Guide);
+        }
+        catch { /* A previously loaded backup remains available after a failed refresh. */ }
+        finally
+        {
+            if (playlistBackupUpdate == cancellation)
+            {
+                playlistBackupUpdate = null;
+                if (!token.IsCancellationRequested) active.BackupEpgState = playlistBackupEpg is null ? "недоступен" : "подключён";
+                else if (active.BackupEpgState == "проверяем") active.BackupEpgState = null;
+            }
+        }
+    }
+
     private async Task<bool> LoadPlaylist(string path, PlaylistData? prepared = null, Channel? selectedChannel = null,
         bool keepSearch = false)
     {
@@ -348,6 +413,11 @@ public partial class MainWindow : Window
             if (settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) is { } active)
             {
                 PrepareSearchChannels(active, loaded);
+                if (loadedPlaylistBackupSource != active.BackupEpgSource || active.BackupEpgSource == playlistEpgUrl)
+                {
+                    playlistBackupEpg = null;
+                    loadedPlaylistBackupSource = null;
+                }
                 searchPlaylists[active] = Task.FromResult<PlaylistData?>(loaded);
             }
             if (playlistEpgUrl is null && settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId) is { } saved)
@@ -381,6 +451,7 @@ public partial class MainWindow : Window
             else ChannelsColumn.Width = new GridLength(250);
             UpdateGuide();
             _ = LoadPlaylistEpg();
+            _ = LoadPlaylistBackup();
             return true;
         }
         catch { return false; }
@@ -443,9 +514,13 @@ public partial class MainWindow : Window
         PreservePlaybackSchedule();
         ++playlistLoadVersion;
         playlistEpgUpdate?.Cancel();
+        playlistBackupUpdate?.Cancel();
         playlistEpgUrl = null;
         playlistEpg = null;
+        playlistBackupEpg = null;
+        loadedPlaylistBackupSource = null;
         epg?.SetPlaylistGuide(null, channels);
+        epg?.SetPlaylistGuide(null, channels, backup: true);
         settings.ChannelName = settings.ChannelGroup = settings.SelectedGroup = null;
         channels = [];
         rebuildingFilters = true;
@@ -470,7 +545,8 @@ public partial class MainWindow : Window
 
     private void Playlists_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = PlaylistManager.Create(this, settings.Playlists, ChangePlaylist);
+        _ = PopulatePlaylistGuideLinks();
+        var dialog = PlaylistManager.Create(this, settings.Playlists, ChangePlaylist, ShowPlaylistEpgSources);
         dialog.Owner = this;
         dialog.ShowDialog();
     }
@@ -611,16 +687,212 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private async void OpenEpg_Click(object sender, RoutedEventArgs e)
+    private void AddEpgSource_Click(object sender, RoutedEventArgs e) => CreateAddEpgSourceDialog(this).ShowDialog();
+
+    private Window CreateAddEpgSourceDialog(Window owner)
     {
-        var dialog = new OpenFileDialog { Filter = "XMLTV|*.xml;*.gz", InitialDirectory = AppPaths.ResourcesDirectory };
-        if (dialog.ShowDialog(this) != true) return;
-        await OpenEpgSource(dialog.FileName);
+        var address = new TextBox
+        {
+            Background = owner.Background, Foreground = owner.Foreground, Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 12)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(address, "Ссылка на XMLTV");
+        var linkMode = new RadioButton { Content = "По ссылке", IsChecked = true, Foreground = owner.Foreground };
+        var fileMode = new RadioButton { Content = "С диска", Foreground = owner.Foreground, Margin = new Thickness(16, 0, 0, 0) };
+        var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        modes.Children.Add(linkMode);
+        modes.Children.Add(fileMode);
+        var addressLabel = new TextBlock { Text = "Ссылка на XMLTV" };
+        var browse = new Button
+        {
+            Content = "Выбрать файл…", HorizontalAlignment = HorizontalAlignment.Left,
+            Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12)
+        };
+        var playlists = new ComboBox { Foreground = owner.Foreground, Margin = new Thickness(0, 4, 0, 12) };
+        playlists.Items.Add(new ComboBoxItem { Content = "Без привязки · общий EPG" });
+        foreach (var playlist in settings.Playlists)
+            playlists.Items.Add(new ComboBoxItem { Content = playlist.Name, Tag = playlist });
+        playlists.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(playlists, "Плейлист (необязательно)");
+        var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var add = new Button { Content = "Добавить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 12, 0, 0) };
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(modes);
+        panel.Children.Add(addressLabel);
+        panel.Children.Add(address);
+        panel.Children.Add(browse);
+        panel.Children.Add(new TextBlock { Text = "Плейлист (необязательно)" });
+        panel.Children.Add(playlists);
+        panel.Children.Add(feedback);
+        panel.Children.Add(add);
+        var dialog = new Window
+        {
+            Title = "Добавить новый источник EPG", Owner = owner, Width = 490, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
+            Content = panel, ShowInTaskbar = false
+        };
+        var lastLink = "";
+        var lastFile = "";
+        fileMode.Checked += (_, _) =>
+        {
+            lastLink = address.Text;
+            address.Text = lastFile;
+            addressLabel.Text = "Путь к файлу XMLTV";
+            System.Windows.Automation.AutomationProperties.SetName(address, addressLabel.Text);
+            browse.Visibility = Visibility.Visible;
+            feedback.Text = "";
+        };
+        linkMode.Checked += (_, _) =>
+        {
+            lastFile = address.Text;
+            address.Text = lastLink;
+            addressLabel.Text = "Ссылка на XMLTV";
+            System.Windows.Automation.AutomationProperties.SetName(address, addressLabel.Text);
+            browse.Visibility = Visibility.Collapsed;
+            feedback.Text = "";
+        };
+        browse.Click += (_, _) =>
+        {
+            var picker = new OpenFileDialog { Filter = "XMLTV|*.xml;*.gz", InitialDirectory = AppPaths.ResourcesDirectory };
+            if (picker.ShowDialog(dialog) == true) address.Text = picker.FileName;
+        };
+        dialog.Loaded += (_, _) => address.Focus();
+        add.Click += (_, _) =>
+        {
+            var source = address.Text.Trim();
+            var fromFile = fileMode.IsChecked == true;
+            if (fromFile ? !File.Exists(source) : !RemoteSource.IsUrl(source))
+            {
+                feedback.Text = fromFile ? "Выберите существующий файл XMLTV." : "Укажите ссылку HTTP или HTTPS на XMLTV.";
+                return;
+            }
+            var playlist = (playlists.SelectedItem as ComboBoxItem)?.Tag as SavedPlaylist;
+            dialog.Close();
+            if (playlist is null) _ = OpenEpgSource(source);
+            else SetPlaylistEpgSource(playlist, source);
+        };
+        return dialog;
     }
 
-    private async void OpenEpgUrl_Click(object sender, RoutedEventArgs e)
+    private void PlaylistEpgSources_Click(object sender, RoutedEventArgs e) =>
+        ShowPlaylistEpgSources(this, settings.Playlists.FirstOrDefault(p => p.Id == settings.ActivePlaylistId));
+
+    private void ShowPlaylistEpgSources(Window owner, SavedPlaylist? initial)
     {
-        if (RemoteSource.Prompt(this, "EPG") is { } url) await OpenEpgSource(url);
+        _ = PopulatePlaylistGuideLinks();
+        CreatePlaylistEpgSourcesDialog(owner, initial).ShowDialog();
+    }
+
+    private Window CreatePlaylistEpgSourcesDialog(Window owner, SavedPlaylist? initial)
+    {
+        var all = new ComboBoxItem { Content = "Общий EPG для всех плейлистов" };
+        var playlists = new ComboBox { Foreground = owner.Foreground, Margin = new Thickness(0, 4, 0, 12) };
+        playlists.Items.Add(all);
+        foreach (var playlist in settings.Playlists)
+            playlists.Items.Add(new ComboBoxItem { Content = playlist.Name, Tag = playlist });
+        SavedPlaylist? SelectedPlaylist() => (playlists.SelectedItem as ComboBoxItem)?.Tag as SavedPlaylist;
+        var choices = new ListBox { Height = 128, Margin = new Thickness(0, 4, 0, 12) };
+        System.Windows.Automation.AutomationProperties.SetName(choices, "Доступные резервные источники EPG");
+        var sourceInput = new TextBox { Background = owner.Background, Foreground = owner.Foreground, Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 12) };
+        System.Windows.Automation.AutomationProperties.SetName(sourceInput, "Ссылка или путь к XMLTV");
+        var provider = new TextBox { IsReadOnly = true, Background = owner.Background, Foreground = owner.Foreground,
+            Padding = new Thickness(8), Margin = new Thickness(0, 4, 0, 12) };
+        System.Windows.Automation.AutomationProperties.SetName(provider, "Ссылка на EPG поставщика");
+        provider.SetBinding(TextBox.TextProperty, new System.Windows.Data.Binding($"SelectedItem.Tag.{nameof(SavedPlaylist.ProviderEpgDisplay)}")
+        {
+            Source = playlists, Mode = System.Windows.Data.BindingMode.OneWay, TargetNullValue = "—", FallbackValue = "—"
+        });
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var save = new Button { Content = "Подключить EPG", IsDefault = true };
+        var clear = new Button { Content = "Снять привязку", Margin = new Thickness(8, 0, 0, 0) };
+        var browse = new Button { Content = "Выбрать файл…", Margin = new Thickness(8, 0, 0, 0) };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        actions.Children.Add(save);
+        actions.Children.Add(clear);
+        actions.Children.Add(browse);
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text = "Подключить к" });
+        panel.Children.Add(playlists);
+        panel.Children.Add(new TextBlock { Text = "Ссылка на EPG поставщика" });
+        panel.Children.Add(provider);
+        panel.Children.Add(new TextBlock { Text = "Доступные источники" });
+        panel.Children.Add(choices);
+        panel.Children.Add(new TextBlock { Text = "Ссылка или путь к XMLTV" });
+        panel.Children.Add(sourceInput);
+        panel.Children.Add(status);
+        panel.Children.Add(actions);
+        var dialog = new Window
+        {
+            Title = "Управление EPG", Owner = owner, Width = 560, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = owner.Background, Foreground = owner.Foreground, Resources = owner.Resources,
+            Content = panel, ShowInTaskbar = false
+        };
+        void Refresh()
+        {
+            var selected = SelectedPlaylist();
+            var available = (selected?.BackupEpgSources ?? []).Concat(settings.SharedEpgSources).Concat(new[]
+            {
+                settings.EpgPath ?? "", EpgUpdater.DefaultUrl, EpgUpdater.IsraelUrl, EpgUpdater.RegionalUrl,
+                EpgUpdater.BcuUrl, EpgUpdater.IptvxUrl, EpgUpdater.TvteamUrl
+            }).Where(address => !string.IsNullOrWhiteSpace(address)).Distinct(StringComparer.Ordinal).ToArray();
+            choices.ItemsSource = available;
+            var configured = selected is null ? settings.EpgPath : selected.BackupEpgSource;
+            choices.SelectedItem = configured;
+            sourceInput.Text = configured ?? "";
+            status.Text = selected?.EpgSourceText ?? "Общий источник заполняет пропуски в расписании плейлистов.";
+            clear.IsEnabled = selected?.BackupEpgSource is not null;
+        }
+        void Apply(string? source)
+        {
+            if (source is not null && !RemoteSource.IsUrl(source) && !File.Exists(source))
+            {
+                status.Text = "Укажите ссылку HTTP/HTTPS или выберите существующий файл XMLTV.";
+                return;
+            }
+            if (SelectedPlaylist() is not { } playlist)
+            {
+                if (source is null) return;
+                dialog.Close();
+                _ = OpenEpgSource(source);
+                return;
+            }
+            SetPlaylistEpgSource(playlist, source);
+            dialog.Close();
+        }
+        choices.SelectionChanged += (_, _) =>
+        {
+            if (choices.SelectedItem is string address) sourceInput.Text = address;
+        };
+        playlists.SelectionChanged += (_, _) => Refresh();
+        save.Click += (_, _) => Apply(sourceInput.Text.Trim());
+        clear.Click += (_, _) => Apply(null);
+        browse.Click += (_, _) =>
+        {
+            var picker = new OpenFileDialog { Filter = "XMLTV|*.xml;*.gz", InitialDirectory = AppPaths.ResourcesDirectory };
+            if (picker.ShowDialog(dialog) == true) sourceInput.Text = picker.FileName;
+        };
+        playlists.SelectedItem = playlists.Items.OfType<ComboBoxItem>().FirstOrDefault(item => ReferenceEquals(item.Tag, initial)) ?? all;
+        return dialog;
+    }
+
+    private void SetPlaylistEpgSource(SavedPlaylist playlist, string? source)
+    {
+        if (source is not null && !playlist.BackupEpgSources.Contains(source)) playlist.BackupEpgSources.Add(source);
+        playlist.BackupEpgSource = source;
+        if (playlist.Id == settings.ActivePlaylistId)
+        {
+            playlistBackupUpdate?.Cancel();
+            playlistBackupEpg = null;
+            loadedPlaylistBackupSource = null;
+            epg?.SetPlaylistGuide(null, channels, backup: true);
+            UpdateGuide();
+            _ = LoadPlaylistBackup();
+        }
+        SaveSettings();
     }
 
     private async Task OpenEpgSource(string source)
@@ -629,9 +901,13 @@ public partial class MainWindow : Window
         epgUpdateCancellation?.Cancel();
         OpenEpg.IsEnabled = RefreshEpg.IsEnabled = false;
         Status.Text = "Чтение программы передач…";
+        var previous = settings.EpgPath;
         try
         {
             if (!await LoadEpg(source)) { Status.Text = "Не удалось загрузить EPG. Проверьте файл или ссылку на XMLTV (XML или GZ)."; return; }
+            foreach (var address in new[] { previous, source })
+                if (address is not null && address != EpgUpdater.TargetPath && !settings.SharedEpgSources.Contains(address))
+                    settings.SharedEpgSources.Add(address);
             await LoadDefaultEpg();
             if (closed) return;
             Status.Text = $"EPG загружен. Сопоставлено каналов: {channels.Count(c => epg?.Match(c) is not null)} из {channels.Count}.";
@@ -658,7 +934,7 @@ public partial class MainWindow : Window
         IProgress<string> progress = new Progress<string>(message => { if (!closed) Status.Text = message; });
         try
         {
-            if (!staleOnly) await LoadPlaylistEpg(forceRefresh: true);
+            if (!staleOnly) await Task.WhenAll(LoadPlaylistEpg(forceRefresh: true), LoadPlaylistBackup(forceRefresh: true));
             foreach (var source in new[] { "main", "default", "israel", "regional", "bcu", "iptvx", "tvteam" })
             {
                 if (closed || cancellation.IsCancellationRequested) return;
@@ -742,10 +1018,29 @@ public partial class MainWindow : Window
 
     private void PrepareSearchChannels(SavedPlaylist playlist, PlaylistData data)
     {
+        playlist.ProviderEpgUrl = data.EpgUrl;
+        if (data.EpgUrl is null && !playlist.CheckingEpg) playlist.EpgStatus = PlaylistEpgStatus.Missing;
         foreach (var channel in data.Channels)
         {
             channel.PlaylistName = playlist.Name;
             channel.IsFavorite = settings.Favorites.Contains(new FavoriteChannel(channel.Name, channel.Group));
+        }
+    }
+
+    private async Task PopulatePlaylistGuideLinks()
+    {
+        var pending = new List<Task<PlaylistData?>>();
+        foreach (var playlist in settings.Playlists.Where(p => p.ProviderEpgUrl is null && p.EpgStatus != PlaylistEpgStatus.Missing))
+        {
+            if (!searchPlaylists.TryGetValue(playlist, out var task) ||
+                (task.IsCompletedSuccessfully && task.Result is null))
+                searchPlaylists[playlist] = task = ReadSearchPlaylist(playlist);
+            pending.Add(task);
+        }
+        if (pending.Count > 0)
+        {
+            await Task.WhenAll(pending);
+            SaveSettings();
         }
     }
 
@@ -918,6 +1213,119 @@ public partial class MainWindow : Window
     }
 
     private void SetPlaybackState(string text) => Dispatcher.BeginInvoke(() => { if (!closed) PlaybackState.Text = archiveProgramme is not null && player?.IsPlaying == true ? "Архив" : text; });
+    private void RememberCurrentView()
+    {
+        if (closed || player?.State != VLCState.Playing || playingChannel is not { } channel ||
+            playingPlaylistId is not { } playlistId) return;
+        var view = new RecentView(playlistId, ArchiveStreamKey(channel), channel.Name, channel.Group, channel.TvgId,
+            archiveProgramme?.Start, archiveProgramme?.Stop, archiveProgramme?.Title);
+        if (settings.RecentViews.FirstOrDefault() == view) return;
+        settings.RememberView(view);
+        SaveSettings();
+    }
+
+    private void RecentViews_Click(object sender, RoutedEventArgs e)
+    {
+        SaveArchivePosition();
+        var rows = settings.RecentViews.ToArray();
+        var list = new ListBox { MinHeight = 120, MaxHeight = 390 };
+        foreach (var view in rows)
+        {
+            var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId)?.Name ?? "Плейлист удалён";
+            var label = view.Start is { } start
+                ? $"{view.Title}  ·  {view.ChannelName}\n{playlist}  ·  Архив {start.ToLocalTime():dd.MM HH:mm}"
+                : $"{view.ChannelName}\n{playlist}  ·  Прямой эфир";
+            if (RecentBookmark(view) is { } bookmark)
+                label += $"  ·  {TimeSpan.FromSeconds(bookmark.Seconds):hh\\:mm\\:ss}";
+            list.Items.Add(new ListBoxItem
+            {
+                Tag = view,
+                Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }
+            });
+        }
+        var status = new TextBlock
+        {
+            Text = rows.Length == 0 ? "Здесь появятся просмотренные каналы и передачи." : "",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
+        };
+        var open = new Button { Content = "Смотреть", IsEnabled = false, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Left };
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(list);
+        panel.Children.Add(status);
+        panel.Children.Add(open);
+        var dialog = new Window
+        {
+            Title = "Недавно просмотренные", Owner = this, Width = 550, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
+        };
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        dialog.Closed += (_, _) => cancellation.Cancel();
+        list.SelectionChanged += (_, _) =>
+        {
+            var view = (list.SelectedItem as ListBoxItem)?.Tag as RecentView;
+            open.IsEnabled = view is not null;
+            open.Content = view is not null && RecentBookmark(view) is not null ? "Продолжить" : "Смотреть";
+            status.Text = "";
+        };
+        open.Click += async (_, _) =>
+        {
+            if ((list.SelectedItem as ListBoxItem)?.Tag is not RecentView view) return;
+            list.IsEnabled = open.IsEnabled = false;
+            status.Text = "Открываем передачу…";
+            try
+            {
+                var error = await OpenRecentView(view, cancellation.Token);
+                if (cancellation.IsCancellationRequested) return;
+                if (error is null) dialog.Close();
+                else status.Text = error;
+            }
+            catch when (cancellation.IsCancellationRequested) { }
+            catch { status.Text = "Не удалось открыть плейлист."; }
+            finally
+            {
+                if (!cancellation.IsCancellationRequested) list.IsEnabled = open.IsEnabled = true;
+            }
+        };
+        dialog.ShowDialog();
+    }
+
+    private ArchiveBookmark? RecentBookmark(RecentView view) =>
+        settings.ArchiveBookmarks.FirstOrDefault(item => item.StreamKey == view.StreamKey &&
+            item.Start == view.Start && double.IsFinite(item.Seconds) && item.Seconds >= 30);
+
+    private async Task<string?> OpenRecentView(RecentView view, CancellationToken cancellation)
+    {
+        var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId);
+        if (playlist is null) return "Этот плейлист удалён.";
+        var data = searchPlaylists.TryGetValue(playlist, out var pending) ? await pending.WaitAsync(cancellation) : null;
+        data ??= await RemoteSource.ReadPlaylist(playlist.Source, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (!settings.Playlists.Contains(playlist)) return "Этот плейлист удалён.";
+        var channel = data.Channels.FirstOrDefault(item => ArchiveStreamKey(item) == view.StreamKey);
+        if (channel is null)
+        {
+            var matches = data.Channels.Where(item => item.Name == view.ChannelName && item.Group == view.Group &&
+                item.TvgId == view.TvgId).Take(2).ToArray();
+            if (matches.Length != 1) return "Канал больше не найден в этом плейлисте.";
+            channel = matches[0];
+        }
+        Programme? programme = null;
+        if (view.Start is { } start && view.Stop is { } stop)
+        {
+            programme = new Programme(start, stop, view.Title ?? "Архив");
+            if (!channel.CanReplay(programme, DateTimeOffset.UtcNow)) return "Эта передача больше недоступна в архиве.";
+        }
+        if (playlist.Id != settings.ActivePlaylistId || !channels.Contains(channel))
+        {
+            settings.ActivePlaylistId = playlist.Id;
+            ClearPlaylistChannels();
+            RefreshPlaylistSelector();
+            if (!await LoadPlaylist(playlist.Source, data, channel)) return "Не удалось открыть плейлист.";
+        }
+        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : "Не удалось запустить поток.";
+    }
+
     private void AboutPlayer_Click(object sender, RoutedEventArgs e)
     {
         var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
@@ -945,12 +1353,30 @@ public partial class MainWindow : Window
                 feedback.Text = "Не удалось открыть браузер. Скопируйте адрес из поля выше.";
             }
         };
-        new Window
+        checkUpdateButton = new Button { Content = "Проверить обновления", Margin = new Thickness(0, 0, 8, 0) };
+        checkUpdateButton.Click += async (_, _) => await CheckAppUpdates(true);
+        installUpdateButton = new Button();
+        installUpdateButton.Click += InstallAppUpdate_Click;
+        updateFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        var updateButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        updateButtons.Children.Add(checkUpdateButton);
+        updateButtons.Children.Add(installUpdateButton);
+        panel.Children.Add(updateButtons);
+        panel.Children.Add(updateFeedback);
+        var dialog = new Window
         {
-            Title = "О плеере", Owner = this, Width = 430, SizeToContent = SizeToContent.Height,
+            Title = "О плеере", Owner = this, Width = 460, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
-        }.ShowDialog();
+        };
+        RefreshUpdateControls();
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            checkUpdateButton = null;
+            installUpdateButton = null;
+            updateFeedback = null;
+        }
     }
 
     private void PlayerSettings_Click(object sender, RoutedEventArgs e)
@@ -965,26 +1391,10 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(buffer, "Буфер прямого эфира, секунды");
         var bufferLabel = new TextBlock { Text = $"Буфер прямого эфира: {buffer.Value:0} с" };
         buffer.ValueChanged += (_, _) => bufferLabel.Text = $"Буфер прямого эфира: {buffer.Value:0} с";
-        checkUpdateButton = new Button { Content = "Проверить обновления", Margin = new Thickness(0, 0, 8, 0) };
-        checkUpdateButton.Click += async (_, _) => await CheckAppUpdates(true);
-        installUpdateButton = new Button();
-        installUpdateButton.Click += InstallAppUpdate_Click;
-        updateFeedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        var updateButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
-        updateButtons.Children.Add(checkUpdateButton);
-        updateButtons.Children.Add(installUpdateButton);
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(bufferLabel);
         panel.Children.Add(buffer);
         panel.Children.Add(new TextBlock { Text = "0–60 с. Применяется при следующем открытии канала.", TextWrapping = TextWrapping.Wrap });
-        var autoRefresh = new CheckBox
-        {
-            Content = "Обновлять все плейлисты каждые 6 часов",
-            IsChecked = settings.AutoRefreshPlaylists, Foreground = Foreground, Margin = new Thickness(0, 12, 0, 0)
-        };
-        panel.Children.Add(autoRefresh);
-        panel.Children.Add(updateButtons);
-        panel.Children.Add(updateFeedback);
         var save = new Button { Content = "Сохранить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         panel.Children.Add(save);
         var dialog = new Window
@@ -996,18 +1406,10 @@ public partial class MainWindow : Window
         save.Click += (_, _) =>
         {
             settings.LiveBufferSeconds = (int)buffer.Value;
-            settings.AutoRefreshPlaylists = autoRefresh.IsChecked == true;
             SaveSettings();
             dialog.Close();
         };
-        RefreshUpdateControls();
-        try { dialog.ShowDialog(); }
-        finally
-        {
-            checkUpdateButton = null;
-            installUpdateButton = null;
-            updateFeedback = null;
-        }
+        dialog.ShowDialog();
     }
 
     private void RefreshUpdateControls()
@@ -1106,9 +1508,17 @@ public partial class MainWindow : Window
 
     private void Sources_Click(object sender, RoutedEventArgs e)
     {
+        AutoRefreshPlaylists.IsChecked = settings.AutoRefreshPlaylists;
         SourcesButton.ContextMenu.PlacementTarget = SourcesButton;
         SourcesButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SourcesButton.ContextMenu.IsOpen = true;
+    }
+
+    private void AutoRefreshPlaylists_Click(object sender, RoutedEventArgs e)
+    {
+        settings.AutoRefreshPlaylists = AutoRefreshPlaylists.IsChecked;
+        if (settings.AutoRefreshPlaylists) nextPlaylistRefresh = DateTimeOffset.UtcNow.AddHours(6);
+        SaveSettings();
     }
 
     private void ToggleChannels_Click(object sender, RoutedEventArgs e)
@@ -1218,9 +1628,17 @@ public partial class MainWindow : Window
         var channel = fullscreen ? playingChannel ?? selected : selected;
         if (channel is not null) PlayChannel(channel);
     }
-    private void PlayChannel(Channel channel, Programme? recording = null, double offsetSeconds = 0, bool reconnecting = false)
+    private bool PlayChannel(Channel channel, Programme? recording = null, double offsetSeconds = 0, bool reconnecting = false,
+        bool alternative = false)
     {
-        if (player is null || vlc is null) return;
+        if (!reconnecting) ++livePlaybackVersion;
+        if (!reconnecting && !alternative)
+        {
+            usedAutomaticAlternative = false;
+            triedLiveStreams.Clear();
+        }
+        if (recording is null) triedLiveStreams.Add(channel.Stream);
+        if (player is null || vlc is null) return false;
         try
         {
             var now = DateTimeOffset.UtcNow;
@@ -1245,6 +1663,7 @@ public partial class MainWindow : Window
                 if (recording is null) archiveProgressTimer.Stop(); else archiveProgressTimer.Start();
                 if (recording is null) SetArchiveMode(false);
                 if (channels.Contains(channel)) detachedPlaybackSchedule = null;
+                if (channels.Contains(channel)) playingPlaylistId = settings.ActivePlaylistId;
                 playingChannel = channel;
                 if (!reconnecting && detachedPlaybackSchedule is null)
                 {
@@ -1256,10 +1675,12 @@ public partial class MainWindow : Window
                 Status.Text = reconnecting ? $"Переподключение: {channel.Name} ({reconnectAttempts}/3)…" :
                     $"Воспроизведение: {channel.Name}";
                 UpdateGuide();
+                return true;
             }
             else Status.Text = "Не удалось начать воспроизведение.";
         }
         catch { Status.Text = "Не удалось открыть канал."; }
+        return false;
     }
 
     private void ResetLiveProgress()
@@ -1296,12 +1717,92 @@ public partial class MainWindow : Window
         {
             liveReconnectEnabled = false;
             PlaybackState.Text = "Ошибка потока";
-            Status.Text = "Не удалось восстановить эфир после трёх попыток. Запустите канал повторно.";
+            _ = FindLiveAlternative(channel);
             return;
         }
         reconnectAttempts++;
         ResetLiveProgress();
         PlayChannel(channel, reconnecting: true);
+    }
+
+    private sealed record LiveAlternative(SavedPlaylist Playlist, PlaylistData Data, Channel Channel, int Confidence)
+    {
+        public string Label => $"{Channel.Name} · {Playlist.Name} · {Channel.GroupDisplay}";
+    }
+
+    private async Task FindLiveAlternative(Channel failed)
+    {
+        var version = livePlaybackVersion;
+        Status.Text = "Эфир не восстановился. Ищем другой поток…";
+        var playlists = settings.Playlists.ToArray();
+        foreach (var playlist in playlists)
+        {
+            if (!searchPlaylists.TryGetValue(playlist, out var task) ||
+                (task.IsCompletedSuccessfully && task.Result is null))
+                searchPlaylists[playlist] = ReadSearchPlaylist(playlist);
+        }
+        await Task.WhenAll(playlists.Select(playlist => searchPlaylists[playlist]));
+        if (closed || version != livePlaybackVersion) return;
+
+        var alternatives = new List<LiveAlternative>();
+        foreach (var playlist in playlists.Where(settings.Playlists.Contains))
+        {
+            if (!searchPlaylists.TryGetValue(playlist, out var task) || !task.IsCompletedSuccessfully ||
+                task.Result is not { } data) continue;
+            foreach (var channel in data.Channels)
+            {
+                if (triedLiveStreams.Contains(channel.Stream)) continue;
+                var confidence = Playlist.MatchAlternative(failed, channel);
+                if (confidence > 0) alternatives.Add(new LiveAlternative(playlist, data, channel, confidence));
+            }
+        }
+        var options = alternatives.OrderByDescending(option => option.Confidence)
+            .ThenByDescending(option => option.Playlist.Name == failed.PlaylistName)
+            .DistinctBy(option => option.Channel.Stream).ToArray();
+        if (options.Length == 0)
+        {
+            Status.Text = "Эфир не восстановился. Резервный поток не найден.";
+            return;
+        }
+        var confirmed = options.Where(option => option.Confidence == 2).ToArray();
+        var automatic = !usedAutomaticAlternative && confirmed.Length == 1;
+        var choice = automatic ? confirmed[0] : ChooseLiveAlternative(options);
+        if (choice is null || closed || version != livePlaybackVersion || !settings.Playlists.Contains(choice.Playlist)) return;
+
+        if (choice.Playlist.Id != settings.ActivePlaylistId || !channels.Contains(choice.Channel))
+        {
+            settings.ActivePlaylistId = choice.Playlist.Id;
+            ClearPlaylistChannels(keepSearch: true);
+            RefreshPlaylistSelector();
+            if (!await LoadPlaylist(choice.Playlist.Source, choice.Data, choice.Channel, keepSearch: true)) return;
+        }
+        usedAutomaticAlternative |= automatic;
+        if (PlayChannel(choice.Channel, alternative: true))
+            Status.Text = $"Резервный поток: {choice.Channel.Name} · {choice.Playlist.Name}";
+    }
+
+    private LiveAlternative? ChooseLiveAlternative(LiveAlternative[] options)
+    {
+        Status.Text = "Эфир не восстановился. Есть другие варианты канала.";
+        var list = new ListBox { ItemsSource = options, DisplayMemberPath = nameof(LiveAlternative.Label), MaxHeight = 260 };
+        var play = new Button { Content = "Открыть поток", IsDefault = true, IsEnabled = false, Margin = new Thickness(0, 12, 0, 0) };
+        var cancel = new Button { Content = "Отмена", IsCancel = true, Margin = new Thickness(8, 12, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(play);
+        buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        panel.Children.Add(new TextBlock { Text = "Выберите другой поток", Margin = new Thickness(0, 0, 0, 8) });
+        panel.Children.Add(list);
+        panel.Children.Add(buttons);
+        var dialog = new Window
+        {
+            Title = "Резервный поток", Owner = this, Width = 500, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
+        };
+        list.SelectionChanged += (_, _) => play.IsEnabled = list.SelectedItem is LiveAlternative;
+        play.Click += (_, _) => dialog.DialogResult = true;
+        return dialog.ShowDialog() == true ? list.SelectedItem as LiveAlternative : null;
     }
     private void ArchiveToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -1380,6 +1881,7 @@ public partial class MainWindow : Window
     private void Pause_Click(object sender, RoutedEventArgs e)
     {
         if (player is null) return;
+        ++livePlaybackVersion;
         playbackPaused = !(playbackPaused || player.State == VLCState.Paused);
         player.SetPause(playbackPaused);
         ResetLiveProgress();
@@ -1447,6 +1949,7 @@ public partial class MainWindow : Window
     }
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
+        ++livePlaybackVersion;
         SaveArchivePosition();
         liveReconnectEnabled = archiveProgressActive = playbackPaused = false;
         archiveProgressTimer.Stop();

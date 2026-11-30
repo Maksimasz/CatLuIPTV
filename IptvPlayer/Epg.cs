@@ -244,19 +244,21 @@ public sealed class Epg
     private readonly Dictionary<(string Name, string Group), string> bcuMatches = [];
     private readonly Dictionary<(string Name, string Group), string> defaultMatches = [];
     private readonly Dictionary<Channel, string> playlistMatches = [];
+    private readonly Dictionary<Channel, string> playlistBackupMatches = [];
 
-    public void SetPlaylistGuide(Epg? guide, IEnumerable<Channel> channels)
+    public void SetPlaylistGuide(Epg? guide, IEnumerable<Channel> channels, bool backup = false)
     {
-        foreach (var key in playlistMatches.Values) programmes.Remove(key);
-        playlistMatches.Clear();
+        var matches = backup ? playlistBackupMatches : playlistMatches;
+        foreach (var key in matches.Values) programmes.Remove(key);
+        matches.Clear();
         if (guide is null) return;
         foreach (var channel in channels)
         {
             var id = guide.Match(channel);
             if (id is null || !guide.programmes.TryGetValue(id, out var schedule)) continue;
-            var key = "playlist:" + id;
+            var key = (backup ? "playlist-backup:" : "playlist:") + id;
             programmes[key] = schedule;
-            playlistMatches[channel] = key;
+            matches[channel] = key;
         }
     }
 
@@ -284,6 +286,7 @@ public sealed class Epg
     public string? Match(Channel channel)
     {
         if (playlistMatches.TryGetValue(channel, out var playlistId) && Upcoming(playlistId).Any()) return playlistId;
+        if (playlistBackupMatches.TryGetValue(channel, out var backupId) && Upcoming(backupId).Any()) return backupId;
         if (IsraelChannelId(channel) is not null)
             foreach (var source in new[] { iptvxMatches, tvteamMatches })
                 if (source.TryGetValue((channel.Name, channel.Group), out var russianId) && HasRussianSchedule(russianId)) return russianId;

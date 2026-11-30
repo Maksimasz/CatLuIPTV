@@ -44,18 +44,22 @@ internal static class Program
             Check(((StackPanel)Named("ArchiveSeekControls")).Visibility == Visibility.Collapsed, "Return to live hides archive seeking");
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
-            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 7 &&
-                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[6]), "Settings menu includes About Player");
+            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 5 &&
+                ReferenceEquals(Named("RecentViews"), sources.ContextMenu.Items[3]) &&
+                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[4]), "Settings menu includes viewing history and About Player");
             Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
                 "Player settings are accessible and the update link is hidden until a new release is found");
-            Check(ReferenceEquals(Named("OpenPlaylist"), sources.ContextMenu.Items[0]) &&
-                ReferenceEquals(Named("RefreshPlaylist"), sources.ContextMenu.Items[1]) &&
-                ReferenceEquals(Named("RefreshAllPlaylists"), sources.ContextMenu.Items[2]) &&
-                ReferenceEquals(Named("OpenEpg"), sources.ContextMenu.Items[3]) &&
-                ReferenceEquals(Named("RefreshEpg"), sources.ContextMenu.Items[4]), "Source actions are accessible in the menu");
+            var playlistMenu = (MenuItem)Named("PlaylistMenu");
+            var epgMenu = (MenuItem)Named("OpenEpg");
+            Check(ReferenceEquals(playlistMenu, sources.ContextMenu.Items[0]) &&
+                ReferenceEquals(epgMenu, sources.ContextMenu.Items[1]) &&
+                ReferenceEquals(Named("OpenPlayerSettings"), sources.ContextMenu.Items[2]), "Settings are grouped by purpose");
+            Check(playlistMenu.Items.Cast<object>().SequenceEqual(new[]
+                { Named("OpenPlaylist"), Named("RefreshPlaylist"), Named("RefreshAllPlaylists"), Named("AutoRefreshPlaylists") }) &&
+                epgMenu.Items.Count == 3 && ReferenceEquals(Named("AddEpgSource"), epgMenu.Items[0]) &&
+                ReferenceEquals(Named("PlaylistEpgSources"), epgMenu.Items[1]) && ReferenceEquals(Named("RefreshEpg"), epgMenu.Items[2]),
+                "Playlist and programme guide actions are in their own submenus");
             sources.ContextMenu.IsOpen = false;
-            Check(((MenuItem)Named("OpenPlaylist")).Header.ToString() == "Плейлисты" && ((MenuItem)Named("OpenEpg")).Items.Count == 2,
-                "Playlist management replaces the old M3U submenu");
             typeof(MainWindow).GetField("updatingEpg", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, true);
             Call("RefreshEpg_Click", null, new RoutedEventArgs());
             Check(((MenuItem)Named("OpenPlaylist")).IsEnabled && ((MenuItem)Named("OpenEpg")).IsEnabled &&

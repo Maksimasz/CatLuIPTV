@@ -78,7 +78,7 @@
     <Image Source="Assets/catlu.png" Width="32" Height="32" Margin="0,0,10,0" AutomationProperties.Name="Кот CatLu"/>
     <TextBlock Text="CatLu IPTV" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,22,0"/>
     <Button Content="☰  Каналы" Click="ToggleChannels_Click"/>
-    <Button x:Name="AppUpdateLink" Visibility="Collapsed" Click="InstallAppUpdate_Click" Background="Transparent" Foreground="{StaticResource Accent}" Margin="8,0,0,0" Padding="8,9" ToolTip="Скачать и установить новую версию">
+    <Button x:Name="AppUpdateLink" Visibility="Collapsed" Click="AboutPlayer_Click" Background="Transparent" Foreground="{StaticResource Accent}" Margin="8,0,0,0" Padding="8,9" ToolTip="Открыть сведения об обновлении">
      <TextBlock x:Name="AppUpdateLabel" TextDecorations="Underline"/>
     </Button>
    </StackPanel>
@@ -108,6 +108,7 @@
                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
                <TextBlock x:Name="SubmenuArrow" Grid.Column="1" Text="›" Margin="24,0,0,0" Visibility="Collapsed"/>
+               <TextBlock x:Name="CheckMark" Grid.Column="1" Text="✓" Margin="12,0,0,0" Visibility="Collapsed"/>
               </Grid>
              </Border>
              <Popup x:Name="PART_Popup" Placement="Right" IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
@@ -118,6 +119,7 @@
             </Grid>
             <ControlTemplate.Triggers>
              <Trigger Property="HasItems" Value="True"><Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible"/></Trigger>
+             <Trigger Property="IsChecked" Value="True"><Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/></Trigger>
             </ControlTemplate.Triggers>
            </ControlTemplate>
           </Setter.Value>
@@ -131,15 +133,19 @@
          </Style.Triggers>
         </Style>
        </ContextMenu.Resources>
-       <MenuItem x:Name="OpenPlaylist" Header="Плейлисты" Click="Playlists_Click"/>
-       <MenuItem x:Name="RefreshPlaylist" Header="Обновить плейлист" Click="RefreshPlaylist_Click"/>
-       <MenuItem x:Name="RefreshAllPlaylists" Header="Обновить все плейлисты" Click="RefreshAllPlaylists_Click"/>
-       <MenuItem x:Name="OpenEpg" Header="Открыть EPG">
-        <MenuItem Header="С диска…" Click="OpenEpg_Click"/>
-        <MenuItem Header="По ссылке…" Click="OpenEpgUrl_Click"/>
+       <MenuItem x:Name="PlaylistMenu" Header="Плейлисты">
+        <MenuItem x:Name="OpenPlaylist" Header="Управление плейлистами…" Click="Playlists_Click"/>
+        <MenuItem x:Name="RefreshPlaylist" Header="Обновить выбранный плейлист" Click="RefreshPlaylist_Click"/>
+        <MenuItem x:Name="RefreshAllPlaylists" Header="Обновить все плейлисты" Click="RefreshAllPlaylists_Click"/>
+        <MenuItem x:Name="AutoRefreshPlaylists" Header="Автообновление каждые 6 часов" IsCheckable="True" Click="AutoRefreshPlaylists_Click"/>
        </MenuItem>
-       <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
+       <MenuItem x:Name="OpenEpg" Header="Программа передач">
+        <MenuItem x:Name="AddEpgSource" Header="Добавить новый источник EPG…" Click="AddEpgSource_Click"/>
+        <MenuItem x:Name="PlaylistEpgSources" Header="Управление EPG…" Click="PlaylistEpgSources_Click"/>
+        <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
+       </MenuItem>
        <MenuItem x:Name="OpenPlayerSettings" Header="Настройки плеера…" Click="PlayerSettings_Click"/>
+       <MenuItem x:Name="RecentViews" Header="Недавно просмотренные…" Click="RecentViews_Click"/>
        <MenuItem x:Name="AboutPlayer" Header="О плеере…" Click="AboutPlayer_Click"/>
       </ContextMenu>
      </Button.ContextMenu>
