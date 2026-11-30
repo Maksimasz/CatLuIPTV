@@ -27,6 +27,25 @@ internal static class Program
         var normalHost = (ContentControl)Named("WindowControlsHost");
         var fullscreenHost = (ContentControl)Named("FullscreenControlsHost");
         var root = (DockPanel)Named("RootDock");
+            var clockSettings = Field<PlayerSettings>("settings");
+            var clock = (Border)Named("VideoClock");
+            foreach (var (corner, horizontal, vertical) in new[]
+            {
+                (VideoClockCorner.TopRight, HorizontalAlignment.Right, VerticalAlignment.Top),
+                (VideoClockCorner.TopLeft, HorizontalAlignment.Left, VerticalAlignment.Top),
+                (VideoClockCorner.BottomRight, HorizontalAlignment.Right, VerticalAlignment.Bottom),
+                (VideoClockCorner.BottomLeft, HorizontalAlignment.Left, VerticalAlignment.Bottom)
+            })
+            {
+                clockSettings.ClockCorner = corner;
+                clockSettings.ShowVideoClock = true;
+                Call("ApplyVideoClockSettings");
+                Check(clock.Visibility == Visibility.Visible && clock.HorizontalAlignment == horizontal &&
+                    clock.VerticalAlignment == vertical, "Clock appears in its selected corner");
+            }
+            clockSettings.ShowVideoClock = false;
+            Call("ApplyVideoClockSettings");
+            Check(clock.Visibility == Visibility.Collapsed, "Clock can be disabled");
         try
         {
             Check(((Button)Named("RecordButton")).Content.ToString() == "● Запись" && ((TextBlock)Named("RecordingInfo")).Visibility == Visibility.Collapsed,
@@ -44,9 +63,10 @@ internal static class Program
             Check(((StackPanel)Named("ArchiveSeekControls")).Visibility == Visibility.Collapsed, "Return to live hides archive seeking");
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
-            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 5 &&
-                ReferenceEquals(Named("RecentViews"), sources.ContextMenu.Items[3]) &&
-                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[4]), "Settings menu includes viewing history and About Player");
+            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 6 &&
+                ReferenceEquals(Named("PlaybackTimersMenu"), sources.ContextMenu.Items[3]) &&
+                ReferenceEquals(Named("RecentViews"), sources.ContextMenu.Items[4]) &&
+                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[5]), "Settings menu includes timers, viewing history and About Player");
             Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
                 "Player settings are accessible and the update link is hidden until a new release is found");
             var playlistMenu = (MenuItem)Named("PlaylistMenu");

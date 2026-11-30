@@ -91,19 +91,26 @@ try
     var defaults = PlayerSettings.Read(settingsFile);
     Check(defaults.PlaylistPath is not null && defaults.LiveBufferSeconds == 5, "Legacy settings defaults");
     Check(defaults.AutoRefreshPlaylists && defaults.ArchiveBookmarks.Count == 0, "Playback and refresh defaults");
+    Check(!defaults.ShowVideoClock && defaults.ClockCorner == VideoClockCorner.TopRight, "Video clock defaults");
     var saved = new PlayerSettings { PlaylistPath = "local.m3u8", EpgPath = "local.xml.gz", ChannelName = "Тест", ChannelGroup = "Новости", LiveBufferSeconds = 60 };
     saved.AutoRefreshPlaylists = false;
+    saved.ShowVideoClock = true;
+    saved.ClockCorner = VideoClockCorner.BottomLeft;
     var bookmark = new ArchiveBookmark("synthetic-key", DateTimeOffset.UtcNow, 120);
     saved.ArchiveBookmarks.Add(bookmark);
     var view = new RecentView("playlist", "synthetic-key", "Channel", "Group", "", bookmark.Start,
         bookmark.Start.AddHours(1), "Programme");
     saved.RememberView(view);
     saved.RememberView(view with { Title = "Updated programme" });
+    var timer = new ProgrammeTimer(Guid.NewGuid(), view, "recording.ts");
+    saved.ProgrammeTimers.Add(timer);
     saved.Save(settingsFile);
     var restored = PlayerSettings.Read(settingsFile);
     Check(restored.LiveBufferSeconds == 60, "Live buffer settings round trip");
+    Check(restored.ShowVideoClock && restored.ClockCorner == VideoClockCorner.BottomLeft, "Video clock settings round trip");
     Check(!restored.AutoRefreshPlaylists && restored.ArchiveBookmarks.Single() == bookmark, "Playlist refresh and archive bookmark round trip");
     Check(restored.RecentViews.Single().Title == "Updated programme", "Viewing history is saved without duplicate entries");
+    Check(restored.ProgrammeTimers.Single() == timer && restored.ProgrammeTimers.Single().IsRecording, "Programme timer round trip");
     Check(restored.ChannelName == saved.ChannelName && restored.ChannelGroup == saved.ChannelGroup && restored.PlaylistPath == saved.PlaylistPath && restored.EpgPath == saved.EpgPath, "Settings round trip");
     Check(!File.ReadAllText(settingsFile).Contains("example.invalid"), "No stream URL in settings");
     saved.ChannelName = "Второй";

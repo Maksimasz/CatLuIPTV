@@ -53,6 +53,17 @@ internal static class PlaylistChecks
         try
         {
             restoring.SetValue(window, true); // Keep the user's settings untouched.
+            var addTimer = type.GetMethod("AddProgrammeTimer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var finishTimer = type.GetMethod("FinishProgrammeTimer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var start = DateTimeOffset.UtcNow.AddMinutes(5);
+            var target = new RecentView("playlist", "stream", "Channel", "", "", start, start.AddHours(1), "Show");
+            var switchTimer = new ProgrammeTimer(Guid.NewGuid(), target, null);
+            var recordTimer = new ProgrammeTimer(Guid.NewGuid(), target, "unused.ts");
+            Check((bool)addTimer.Invoke(window, [switchTimer])! && (bool)addTimer.Invoke(window, [recordTimer])!);
+            Check(!(bool)addTimer.Invoke(window, [switchTimer with { Id = Guid.NewGuid() }])!);
+            finishTimer.Invoke(window, [switchTimer, ""]);
+            finishTimer.Invoke(window, [recordTimer, ""]);
+            Check(settings.ProgrammeTimers.Count == 0);
             File.WriteAllText(files[0], "#EXTM3U\n#EXTINF:-1,List\nhttps://example.invalid/0\n");
             File.WriteAllText(files[1], $"#EXTM3U url-tvg=\"{epgUrl}\"\n#EXTINF:-1 tvg-id=\"provider\",List\nhttps://example.invalid/1\n");
             var now = DateTime.UtcNow;
@@ -162,6 +173,46 @@ internal static class PlaylistChecks
                 var connect = addPanel.Children.OfType<Button>().Single(button => Equals(button.Content, "Добавить"));
                 connect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(first.BackupEpgSource == epgCache && settings.EpgPath != epgCache);
+                var createTimers = type.GetMethod("CreatePlaybackTimersWindow", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var timers = (Window)createTimers.Invoke(window, [editorOwner])!;
+                var timersPanel = (StackPanel)timers.Content;
+                var sleepPanel = (StackPanel)((Border)timersPanel.Children[1]).Child;
+                var timerActions = (StackPanel)sleepPanel.Children[2];
+                var sleepButtons = timerActions.Children.OfType<Button>().ToArray();
+                Check(sleepButtons[1].Visibility == Visibility.Collapsed);
+                sleepButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(sleepButtons[1].Visibility == Visibility.Visible);
+                var createWarning = type.GetMethod("CreateSleepWarning", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var updateCountdown = type.GetMethod("UpdateSleepCountdown", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var warning = (Window)createWarning.Invoke(window, [editorOwner])!;
+                var warningPanel = (Panel)warning.Content;
+                var countdown = warningPanel.Children.OfType<TextBlock>().Last();
+                var warningActions = warningPanel.Children.OfType<Panel>().Single().Children.OfType<Button>().ToArray();
+                updateCountdown.Invoke(window, [TimeSpan.FromMilliseconds(59_400)]);
+                Check(countdown.Text == "01:00");
+                warningActions[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                updateCountdown.Invoke(window, [TimeSpan.FromSeconds(27)]);
+                Check(countdown.Text == "00:27" && !warningActions[0].IsEnabled && sleepButtons[1].Visibility == Visibility.Visible);
+                warningActions[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(sleepButtons[1].Visibility == Visibility.Collapsed);
+                sleepButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (Environment.GetEnvironmentVariable("CATLU_TIMER_QA_IMAGE") is { Length: > 0 } timerImage)
+                {
+                    timersPanel.Background = window.Background;
+                    timersPanel.Measure(new Size(470, 800));
+                    var height = (int)Math.Ceiling(timersPanel.DesiredSize.Height);
+                    timersPanel.Arrange(new Rect(0, 0, 470, height));
+                    timersPanel.UpdateLayout();
+                    var image = new RenderTargetBitmap(470, height, 96, 96, PixelFormats.Pbgra32);
+                    image.Render(timersPanel);
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(image));
+                    using var output = File.Create(timerImage);
+                    png.Save(output);
+                }
+                sleepButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(sleepButtons[1].Visibility == Visibility.Collapsed);
+                timers.Close();
                 editorOwner.Close();
                 settings.Playlists.Clear();
                 restored.Playlists.Clear(); restored.ActivePlaylistId = null; restored.PlaylistPath = null;

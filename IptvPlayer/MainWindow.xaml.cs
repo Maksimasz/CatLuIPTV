@@ -101,6 +101,13 @@ public partial class MainWindow : Window
             if (DateTimeOffset.UtcNow >= nextBookmarkSave) SaveArchivePosition();
         };
         liveTimer.Tick += (_, _) => CheckLivePlayback();
+        playbackTimers.Tick += (_, _) =>
+        {
+            UpdateVideoClockText();
+            CheckPlaybackTimers();
+        };
+        FullscreenControlsHost.SizeChanged += (_, _) => UpdateVideoClockPosition();
+        FullscreenControlsHost.IsVisibleChanged += (_, _) => UpdateVideoClockPosition();
         recordingTimer.Tick += (_, _) => UpdateRecording();
         try
         {
@@ -133,6 +140,7 @@ public partial class MainWindow : Window
         };
         timer.Start();
         liveTimer.Start();
+        playbackTimers.Start();
         Loaded += RestoreSession;
     }
 
@@ -144,6 +152,7 @@ public partial class MainWindow : Window
         {
             try { Directory.CreateDirectory(AppPaths.ResourcesDirectory); settings = PlayerSettings.Read(SettingsPath); }
             catch { errors.Add("Настройки повреждены или недоступны; используются стандартные пути."); }
+            ApplyVideoClockSettings();
             RefreshPlaylistSelector();
             _ = CheckAppUpdates(false);
             Status.Text = "Загрузка сохранённых файлов…";
@@ -1296,34 +1305,48 @@ public partial class MainWindow : Window
 
     private async Task<string?> OpenRecentView(RecentView view, CancellationToken cancellation)
     {
-        var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId);
-        if (playlist is null) return "Этот плейлист удалён.";
-        var data = searchPlaylists.TryGetValue(playlist, out var pending) ? await pending.WaitAsync(cancellation) : null;
-        data ??= await RemoteSource.ReadPlaylist(playlist.Source, cancellation);
-        cancellation.ThrowIfCancellationRequested();
-        if (!settings.Playlists.Contains(playlist)) return "Этот плейлист удалён.";
-        var channel = data.Channels.FirstOrDefault(item => ArchiveStreamKey(item) == view.StreamKey);
-        if (channel is null)
-        {
-            var matches = data.Channels.Where(item => item.Name == view.ChannelName && item.Group == view.Group &&
-                item.TvgId == view.TvgId).Take(2).ToArray();
-            if (matches.Length != 1) return "Канал больше не найден в этом плейлисте.";
-            channel = matches[0];
-        }
+        var resolved = await ResolveSavedChannel(view, cancellation);
+        if (resolved is not { } item) return "Канал или его плейлист больше не найден.";
+        var (playlist, data, channel) = item;
         Programme? programme = null;
         if (view.Start is { } start && view.Stop is { } stop)
         {
             programme = new Programme(start, stop, view.Title ?? "Архив");
             if (!channel.CanReplay(programme, DateTimeOffset.UtcNow)) return "Эта передача больше недоступна в архиве.";
         }
+        if (!await ActivateSavedChannel(playlist, data, channel)) return "Не удалось открыть плейлист.";
+        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : "Не удалось запустить поток.";
+    }
+
+    private async Task<(SavedPlaylist Playlist, PlaylistData Data, Channel Channel)?> ResolveSavedChannel(RecentView view, CancellationToken cancellation)
+    {
+        var playlist = settings.Playlists.FirstOrDefault(item => item.Id == view.PlaylistId);
+        if (playlist is null) return null;
+        var data = searchPlaylists.TryGetValue(playlist, out var pending) ? await pending.WaitAsync(cancellation) : null;
+        data ??= await RemoteSource.ReadPlaylist(playlist.Source, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        if (!settings.Playlists.Contains(playlist)) return null;
+        var channel = data.Channels.FirstOrDefault(item => ArchiveStreamKey(item) == view.StreamKey);
+        if (channel is null)
+        {
+            var matches = data.Channels.Where(item => item.Name == view.ChannelName && item.Group == view.Group &&
+                item.TvgId == view.TvgId).Take(2).ToArray();
+            if (matches.Length != 1) return null;
+            channel = matches[0];
+        }
+        return (playlist, data, channel);
+    }
+
+    private async Task<bool> ActivateSavedChannel(SavedPlaylist playlist, PlaylistData data, Channel channel)
+    {
         if (playlist.Id != settings.ActivePlaylistId || !channels.Contains(channel))
         {
             settings.ActivePlaylistId = playlist.Id;
             ClearPlaylistChannels();
             RefreshPlaylistSelector();
-            if (!await LoadPlaylist(playlist.Source, data, channel)) return "Не удалось открыть плейлист.";
+            return await LoadPlaylist(playlist.Source, data, channel);
         }
-        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : "Не удалось запустить поток.";
+        return true;
     }
 
     private void AboutPlayer_Click(object sender, RoutedEventArgs e)
@@ -1395,6 +1418,25 @@ public partial class MainWindow : Window
         panel.Children.Add(bufferLabel);
         panel.Children.Add(buffer);
         panel.Children.Add(new TextBlock { Text = "0–60 с. Применяется при следующем открытии канала.", TextWrapping = TextWrapping.Wrap });
+        var showClock = new CheckBox
+        {
+            Content = "Показывать часы поверх видео", IsChecked = settings.ShowVideoClock,
+            Foreground = Foreground, Margin = new Thickness(0, 16, 0, 8)
+        };
+        var clockCorner = new ComboBox { Foreground = Foreground, IsEnabled = showClock.IsChecked == true };
+        foreach (var (corner, label) in new[]
+        {
+            (VideoClockCorner.TopLeft, "Сверху слева"), (VideoClockCorner.TopRight, "Сверху справа"),
+            (VideoClockCorner.BottomLeft, "Снизу слева"), (VideoClockCorner.BottomRight, "Снизу справа")
+        })
+            clockCorner.Items.Add(new ComboBoxItem { Tag = corner, Content = label });
+        clockCorner.SelectedItem = clockCorner.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => Equals(item.Tag, settings.ClockCorner)) ?? clockCorner.Items[1];
+        System.Windows.Automation.AutomationProperties.SetName(clockCorner, "Положение часов на видео");
+        showClock.Checked += (_, _) => clockCorner.IsEnabled = true;
+        showClock.Unchecked += (_, _) => clockCorner.IsEnabled = false;
+        panel.Children.Add(showClock);
+        panel.Children.Add(clockCorner);
         var save = new Button { Content = "Сохранить", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         panel.Children.Add(save);
         var dialog = new Window
@@ -1406,10 +1448,39 @@ public partial class MainWindow : Window
         save.Click += (_, _) =>
         {
             settings.LiveBufferSeconds = (int)buffer.Value;
+            settings.ShowVideoClock = showClock.IsChecked == true;
+            if ((clockCorner.SelectedItem as ComboBoxItem)?.Tag is VideoClockCorner corner) settings.ClockCorner = corner;
+            ApplyVideoClockSettings();
             SaveSettings();
             dialog.Close();
         };
         dialog.ShowDialog();
+    }
+
+    private void ApplyVideoClockSettings()
+    {
+        VideoClock.Visibility = settings.ShowVideoClock ? Visibility.Visible : Visibility.Collapsed;
+        UpdateVideoClockPosition();
+        UpdateVideoClockText();
+    }
+
+    private void UpdateVideoClockPosition()
+    {
+        var corner = settings.ClockCorner;
+        var bottom = corner is VideoClockCorner.BottomLeft or VideoClockCorner.BottomRight;
+        VideoClock.HorizontalAlignment = corner is VideoClockCorner.TopLeft or VideoClockCorner.BottomLeft
+            ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        VideoClock.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        var controlsSpace = bottom && FullscreenControlsHost.Visibility == Visibility.Visible
+            ? FullscreenControlsHost.ActualHeight + FullscreenControlsHost.Margin.Bottom : 0;
+        VideoClock.Margin = new Thickness(16, 16, 16, 16 + controlsSpace);
+    }
+
+    private void UpdateVideoClockText()
+    {
+        if (!settings.ShowVideoClock) return;
+        var time = DateTime.Now.ToString("HH:mm");
+        if (VideoClockText.Text != time) VideoClockText.Text = time;
     }
 
     private void RefreshUpdateControls()
@@ -1960,6 +2031,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         SaveArchivePosition();
+        ClosePlaybackTimers();
         closed = true;
         liveTimer.Stop();
         archiveProgressTimer.Stop();

@@ -145,6 +145,7 @@
         <MenuItem x:Name="RefreshEpg" Header="Обновить EPG" Click="RefreshEpg_Click"/>
        </MenuItem>
        <MenuItem x:Name="OpenPlayerSettings" Header="Настройки плеера…" Click="PlayerSettings_Click"/>
+       <MenuItem x:Name="PlaybackTimersMenu" Header="Таймеры…" Click="PlaybackTimers_Click"/>
        <MenuItem x:Name="RecentViews" Header="Недавно просмотренные…" Click="RecentViews_Click"/>
        <MenuItem x:Name="AboutPlayer" Header="О плеере…" Click="AboutPlayer_Click"/>
       </ContextMenu>
@@ -196,6 +197,11 @@
        <ContentControl x:Name="FullscreenControlsHost" HorizontalContentAlignment="Stretch" VerticalAlignment="Bottom" Margin="24" Visibility="Collapsed">
         <ContentControl.RenderTransform><TranslateTransform/></ContentControl.RenderTransform>
        </ContentControl>
+       <Border x:Name="VideoClock" Background="#80111418" CornerRadius="6" Padding="10,5" Margin="16"
+               HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
+        <TextBlock x:Name="VideoClockText" FontSize="18" FontWeight="SemiBold" Foreground="#F4F5F7"
+                   AutomationProperties.Name="Текущее время"/>
+       </Border>
       </Grid>
      </vlc:VideoView>
      <ContentControl x:Name="WindowControlsHost" Grid.Row="1" HorizontalContentAlignment="Stretch">
@@ -247,6 +253,7 @@
       </StackPanel>
       <ComboBox x:Name="ArchiveDate" Visibility="Collapsed" SelectionChanged="ArchiveDate_Changed" DisplayMemberPath="Label" Foreground="#ECEEF2" Margin="0,8,0,0" AutomationProperties.Name="День архива"/>
       <Button x:Name="ReplayButton" Content="Смотреть передачу" Click="Replay_Click" Visibility="Collapsed" Padding="12,7" Margin="0,8,0,0"/>
+      <Button Content="Таймер передачи…" Click="ProgrammeTimer_Click" HorizontalAlignment="Left" Padding="12,7" Margin="0,8,0,0"/>
       <TextBlock x:Name="ArchiveHint" Foreground="#A3AAB5" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
      </StackPanel>
      <TextBlock x:Name="GuideEmpty" DockPanel.Dock="Top" Margin="16,8" Foreground="#A3AAB5" TextWrapping="Wrap"/>
