@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     private string? playingPlaylistId;
     private IReadOnlyList<Programme>? detachedPlaybackSchedule;
     private StreamRecording? streamRecording;
+    private Channel? manualRecordingChannel;
     private string recordingChannelName = "";
     private long lastRecordingBytes;
     private DateTimeOffset recordingLastGrowth;
@@ -119,10 +120,12 @@ public partial class MainWindow : Window
             {
                 SetPlaybackState(Ui.Text("В эфире"));
                 _ = Dispatcher.BeginInvoke(RememberCurrentView);
+                _ = Dispatcher.BeginInvoke(RestoreTrackChoices);
             };
             player.Paused += (_, _) => SetPlaybackState(Ui.Text("Пауза"));
             player.Stopped += (_, _) => SetPlaybackState(Ui.Text("Остановлено"));
             player.EndReached += (_, _) => SetPlaybackState(Ui.Text("Завершено"));
+            player.ESAdded += (_, _) => _ = Dispatcher.BeginInvoke(RestoreTrackChoices);
             player.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
             {
                 if (closed) return;
@@ -163,7 +166,7 @@ public partial class MainWindow : Window
             {
                 var lastChannel = channels.FirstOrDefault(c => c.Name == settings.ChannelName &&
                     (c.Group == settings.ChannelGroup || string.IsNullOrEmpty(settings.ChannelGroup)));
-                if (lastChannel is not null) PlayChannel(lastChannel);
+                if (lastChannel is not null) PlayChannel(lastChannel, allowPinPrompt: false);
             }
             if (!closed && !epgChosenDuringRestore && !string.IsNullOrEmpty(settings.EpgPath))
             {
@@ -562,6 +565,7 @@ public partial class MainWindow : Window
 
     private void Playlists_Click(object sender, RoutedEventArgs e)
     {
+        if (settings.ParentalControl.Enabled && !RequestParentalPin(this)) return;
         _ = PopulatePlaylistGuideLinks();
         var dialog = PlaylistManager.Create(this, settings.Playlists, ChangePlaylist, ShowPlaylistEpgSources);
         dialog.Owner = this;
@@ -1165,7 +1169,7 @@ public partial class MainWindow : Window
         if (Channels.SelectedItem is not Channel channel)
         {
             ArchiveToggle.IsEnabled = false;
-            ArchiveHint.Text = "";
+            ArchiveHint.Visibility = Visibility.Collapsed;
             Guide.ItemsSource = null;
             GuideTitle.Text = Ui.Text("Выберите канал");
             GuideEmpty.Text = Ui.Text("Откройте список кнопкой «Каналы».");
@@ -1174,7 +1178,9 @@ public partial class MainWindow : Window
         }
         GuideTitle.Text = channel.Name;
         ArchiveToggle.IsEnabled = channel.HasArchive;
-        ArchiveHint.Text = channel.HasArchive ? Ui.Format($"Архив до {channel.ArchiveDays} дн.") : Ui.Text("У канала нет архива.");
+        ArchiveHint.Visibility = channel.HasArchive ? Visibility.Visible : Visibility.Collapsed;
+        ArchiveHint.Text = channel.HasArchive ? Ui.Format($"до {channel.ArchiveDays} дн.") : "";
+        ArchiveToggle.ToolTip = channel.HasArchive ? Ui.Format($"Архив до {channel.ArchiveDays} дн.") : Ui.Text("У канала нет архива.");
         if (archiveGuideChannel != channel)
         {
             archiveGuideChannel = channel;
@@ -1292,7 +1298,7 @@ public partial class MainWindow : Window
             status.Text = Ui.Text("Открываем передачу…");
             try
             {
-                var error = await OpenRecentView(view, cancellation.Token);
+                var error = await OpenRecentView(view, cancellation.Token, dialog);
                 if (cancellation.IsCancellationRequested) return;
                 if (error is null) dialog.Close();
                 else status.Text = error;
@@ -1311,7 +1317,7 @@ public partial class MainWindow : Window
         settings.ArchiveBookmarks.FirstOrDefault(item => item.StreamKey == view.StreamKey &&
             item.Start == view.Start && double.IsFinite(item.Seconds) && item.Seconds >= 30);
 
-    private async Task<string?> OpenRecentView(RecentView view, CancellationToken cancellation)
+    private async Task<string?> OpenRecentView(RecentView view, CancellationToken cancellation, Window owner)
     {
         var resolved = await ResolveSavedChannel(view, cancellation);
         if (resolved is not { } item) return Ui.Text("Канал или его плейлист больше не найден.");
@@ -1323,7 +1329,7 @@ public partial class MainWindow : Window
             if (!channel.CanReplay(programme, DateTimeOffset.UtcNow)) return Ui.Text("Эта передача больше недоступна в архиве.");
         }
         if (!await ActivateSavedChannel(playlist, data, channel)) return Ui.Text("Не удалось открыть плейлист.");
-        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0) ? null : Ui.Text("Не удалось запустить поток.");
+        return PlayChannel(channel, programme, RecentBookmark(view)?.Seconds ?? 0, pinOwner: owner) ? null : Ui.Text("Не удалось запустить поток.");
     }
 
     private async Task<(SavedPlaylist Playlist, PlaylistData Data, Channel Channel)?> ResolveSavedChannel(RecentView view, CancellationToken cancellation)
@@ -1474,6 +1480,9 @@ public partial class MainWindow : Window
             }
         };
         panel.Children.Add(openLanguages);
+        var parental = new Button { Content = Ui.Text("Родительский контроль…"),
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0) };
+        panel.Children.Add(parental);
         var save = new Button { Content = Ui.Text("Сохранить"), IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         panel.Children.Add(save);
         var dialog = new Window
@@ -1483,6 +1492,7 @@ public partial class MainWindow : Window
             Background = Background, Foreground = Foreground, Resources = Resources, Content = panel, ShowInTaskbar = false
         };
         var promptRestart = false;
+        parental.Click += (_, _) => ShowParentalControls(dialog);
         save.Click += (_, _) =>
         {
             settings.LiveBufferSeconds = (int)buffer.Value;
@@ -1793,8 +1803,10 @@ public partial class MainWindow : Window
         if (channel is not null) PlayChannel(channel);
     }
     private bool PlayChannel(Channel channel, Programme? recording = null, double offsetSeconds = 0, bool reconnecting = false,
-        bool alternative = false)
+        bool alternative = false, bool allowPinPrompt = true, Window? pinOwner = null)
     {
+        var restricted = IsParentalBlocked(channel);
+        if (restricted && authorizedProtectedStream != channel.Stream && (!allowPinPrompt || !RequestParentalPin(pinOwner ?? this))) return false;
         if (!reconnecting) ++livePlaybackVersion;
         if (!reconnecting && !alternative)
         {
@@ -1814,8 +1826,10 @@ public partial class MainWindow : Window
             if (!reconnecting) SaveArchivePosition();
             // Close the current input before reopening an archive or reconnecting.
             if (archiveProgramme is not null || reconnecting) player.Stop();
+            ResetTrackChoices();
             if (player.Play(media))
             {
+                authorizedProtectedStream = restricted ? channel.Stream : null;
                 archiveProgramme = recording;
                 archiveOffsetSeconds = offsetSeconds;
                 archiveProgressActive = recording is not null;
@@ -1886,7 +1900,7 @@ public partial class MainWindow : Window
         }
         reconnectAttempts++;
         ResetLiveProgress();
-        PlayChannel(channel, reconnecting: true);
+        PlayChannel(channel, reconnecting: true, allowPinPrompt: false);
     }
 
     private sealed record LiveAlternative(SavedPlaylist Playlist, PlaylistData Data, Channel Channel, int Confidence)
@@ -1915,7 +1929,7 @@ public partial class MainWindow : Window
                 task.Result is not { } data) continue;
             foreach (var channel in data.Channels)
             {
-                if (triedLiveStreams.Contains(channel.Stream)) continue;
+                if (triedLiveStreams.Contains(channel.Stream) || IsParentalBlocked(channel)) continue;
                 var confidence = Playlist.MatchAlternative(failed, channel);
                 if (confidence > 0) alternatives.Add(new LiveAlternative(playlist, data, channel, confidence));
             }
@@ -1941,7 +1955,7 @@ public partial class MainWindow : Window
             if (!await LoadPlaylist(choice.Playlist.Source, choice.Data, choice.Channel, keepSearch: true)) return;
         }
         usedAutomaticAlternative |= automatic;
-        if (PlayChannel(choice.Channel, alternative: true))
+        if (PlayChannel(choice.Channel, alternative: true, allowPinPrompt: false))
             Status.Text = Ui.Format($"Резервный поток: {choice.Channel.Name} · {choice.Playlist.Name}");
     }
 
@@ -2062,6 +2076,7 @@ public partial class MainWindow : Window
         try
         {
             streamRecording = new StreamRecording(vlc, playingChannel.Stream, dialog.FileName);
+            manualRecordingChannel = playingChannel;
             streamRecording.Finished += (recording, failed) => Dispatcher.BeginInvoke(() =>
             {
                 if (!closed && ReferenceEquals(streamRecording, recording)) StopRecording(failed ? Ui.Text("Поток записи прерван.") : Ui.Text("Поток завершён."));
@@ -2099,6 +2114,7 @@ public partial class MainWindow : Window
         var recording = streamRecording;
         if (recording is null) return;
         streamRecording = null;
+        manualRecordingChannel = null;
         recordingTimer.Stop();
         RecordButton.Content = Ui.Text("● Запись");
         RecordButton.ClearValue(Control.ForegroundProperty);
@@ -2113,6 +2129,8 @@ public partial class MainWindow : Window
     }
     private void Stop_Click(object sender, RoutedEventArgs e)
     {
+        authorizedProtectedStream = null;
+        ResetTrackChoices();
         ++livePlaybackVersion;
         SaveArchivePosition();
         liveReconnectEnabled = archiveProgressActive = playbackPaused = false;

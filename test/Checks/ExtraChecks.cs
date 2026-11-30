@@ -61,6 +61,8 @@ public static class ExtraChecks
         combined.SetPlaylistGuide(backup, local, backup: true);
         Check(combined.Match(channel9) == "playlist:provider" && combined.Match(us) == "playlist-backup:us",
             "Assigned backup fills gaps without replacing the playlist provider");
+        Check(combined.MatchDetails(channel9)?.Source == GuideSource.Provider && combined.MatchDetails(us)?.Source == GuideSource.PlaylistBackup &&
+            combined.PlaylistSchedule(us, backup: true)?.Count == 1, "Guide diagnostics identify the exact source used");
         combined.SetPlaylistGuide(null, local, backup: true);
         Check(combined.Match(us) == "iptvx:us", "Regional schedule fills channels missing from the provider");
         combined.SetPlaylistGuide(null, local);

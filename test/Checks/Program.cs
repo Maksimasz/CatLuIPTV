@@ -126,6 +126,59 @@ try
 }
 finally { File.Delete(settingsFile); }
 
+var parentalFile = Path.Combine(Path.GetTempPath(), "catlu-parental-" + Guid.NewGuid().ToString("N") + ".json");
+try
+{
+    var parental = new ParentalControlSettings
+    {
+        Enabled = true, Groups = ["Adults"], Channels = [new ProtectedChannel("Restricted channel", "stream-digest")]
+    };
+    parental.SetPin("73620519");
+    Check(parental.VerifyPin("73620519") && !parental.VerifyPin("1234") &&
+        !ParentalControlSettings.IsValidPin("１２３４"), "PIN validation and verification");
+    Check(parental.IsBlocked("Any channel", " adults ", "") &&
+        parental.IsBlocked("Restricted Channel", "Another group", "another-stream") &&
+        parental.IsBlocked("Renamed", "Another group", "stream-digest") &&
+        !parental.IsBlocked("Unrestricted", "News", ""), "Group, channel name and stream identity restrictions");
+    var protectedSettings = new PlayerSettings { ParentalControl = parental };
+    protectedSettings.Save(parentalFile);
+    Check(!File.ReadAllText(parentalFile).Contains("73620519") &&
+        PlayerSettings.Read(parentalFile).ParentalControl.VerifyPin("73620519"), "PIN is persisted as a salted hash");
+    SettingsBackup.Create(new PlayerSettings(), includeUrls: false).Save(parentalFile);
+    Check(!File.ReadAllText(parentalFile).Contains("PinHash") &&
+        SettingsBackup.Read(parentalFile).Merge(protectedSettings).ParentalControl.Enabled,
+        "Portable backups neither expose nor disable parental controls");
+}
+finally { File.Delete(parentalFile); }
+
+var backupFile = Path.Combine(Path.GetTempPath(), "catlu-backup-" + Guid.NewGuid().ToString("N") + ".json");
+try
+{
+    const string liveUrl = "https://example.invalid/list?token=synthetic";
+    const string guideUrl = "https://example.invalid/guide?token=synthetic";
+    var playlist = new SavedPlaylist { Name = "Remote", Source = liveUrl, BackupEpgSource = guideUrl,
+        BackupEpgSources = [guideUrl], ProviderEpgUrl = guideUrl };
+    var source = new PlayerSettings
+    {
+        Playlists = [playlist], ActivePlaylistId = playlist.Id, EpgPath = guideUrl,
+        SharedEpgSources = [guideUrl], Favorites = [new FavoriteChannel("Channel", "Group")],
+        TrackPreferences = new() { ["key"] = new(new TrackPreference(8, "English"), new TrackPreference(-1, "")) },
+        Language = "en", LiveBufferSeconds = 23
+    };
+    SettingsBackup.Create(source, includeUrls: false).Save(backupFile);
+    Check(!File.ReadAllText(backupFile).Contains("example.invalid"), "Backup excludes subscription and EPG URLs by default");
+    var sanitized = SettingsBackup.Read(backupFile).Merge(source);
+    Check(sanitized.Playlists.Single().Source == liveUrl && sanitized.Playlists.Single().BackupEpgSource == guideUrl,
+        "Importing a sanitized backup preserves existing links");
+    SettingsBackup.Create(source, includeUrls: true).Save(backupFile);
+    var restoredBackup = SettingsBackup.Read(backupFile).Merge(new PlayerSettings { PlaylistPath = null });
+    Check(restoredBackup.PlaylistPath == liveUrl && restoredBackup.EpgPath == guideUrl &&
+        restoredBackup.Playlists.Single().BackupEpgSource == guideUrl && restoredBackup.LiveBufferSeconds == 23 &&
+        restoredBackup.TrackPreferences["key"] == source.TrackPreferences["key"] && restoredBackup.Favorites.SetEquals(source.Favorites),
+        "Full backup restores the playlist, EPG, favourites and playback settings");
+}
+finally { File.Delete(backupFile); }
+
 var localizationFixture = Directory.CreateTempSubdirectory("catlu-locales-");
 try
 {

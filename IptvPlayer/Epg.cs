@@ -6,6 +6,7 @@ using System.Xml.Linq;
 
 namespace IptvPlayer;
 
+public enum GuideSource { Main, Provider, PlaylistBackup, Israel, Regional, Bcu, Iptvx, Tvteam, Default }
 public sealed record Programme(DateTimeOffset Start, DateTimeOffset Stop, string Title)
 {
     public double SeekPosition(double positionSeconds, double deltaSeconds, DateTimeOffset now) =>
@@ -283,26 +284,28 @@ public sealed class Epg
         }
     }
 
-    public string? Match(Channel channel)
+    public string? Match(Channel channel) => MatchDetails(channel)?.Id;
+
+    public (string Id, GuideSource Source)? MatchDetails(Channel channel)
     {
-        if (playlistMatches.TryGetValue(channel, out var playlistId) && Upcoming(playlistId).Any()) return playlistId;
-        if (playlistBackupMatches.TryGetValue(channel, out var backupId) && Upcoming(backupId).Any()) return backupId;
+        if (playlistMatches.TryGetValue(channel, out var playlistId) && Upcoming(playlistId).Any()) return (playlistId, GuideSource.Provider);
+        if (playlistBackupMatches.TryGetValue(channel, out var backupId) && Upcoming(backupId).Any()) return (backupId, GuideSource.PlaylistBackup);
         if (IsraelChannelId(channel) is not null)
-            foreach (var source in new[] { iptvxMatches, tvteamMatches })
-                if (source.TryGetValue((channel.Name, channel.Group), out var russianId) && HasRussianSchedule(russianId)) return russianId;
-        if (israelMatches.TryGetValue((channel.Name, channel.Group), out var israelId) && Upcoming(israelId).Any()) return israelId;
+            foreach (var (matches, source) in new[] { (iptvxMatches, GuideSource.Iptvx), (tvteamMatches, GuideSource.Tvteam) })
+                if (matches.TryGetValue((channel.Name, channel.Group), out var russianId) && HasRussianSchedule(russianId)) return (russianId, source);
+        if (israelMatches.TryGetValue((channel.Name, channel.Group), out var israelId) && Upcoming(israelId).Any()) return (israelId, GuideSource.Israel);
         string? primary = null;
         if (channel.TvgId.Length > 0 && ids.Contains(channel.TvgId)) primary = channel.TvgId;
         else
             foreach (var name in new[] { channel.TvgName, channel.Name })
                 if (names.TryGetValue(name.Trim(), out var matches) && matches.Count == 1) { primary = matches.First(); break; }
-        if (primary is not null && Upcoming(primary).Any()) return primary;
-        if (regionalMatches.TryGetValue((channel.Name, channel.Group), out var regionalId) && Upcoming(regionalId).Any()) return regionalId;
-        if (bcuMatches.TryGetValue((channel.Name, channel.Group), out var bcuId) && Upcoming(bcuId).Any()) return bcuId;
-        if (iptvxMatches.TryGetValue((channel.Name, channel.Group), out var iptvxId) && Upcoming(iptvxId).Any()) return iptvxId;
-        if (tvteamMatches.TryGetValue((channel.Name, channel.Group), out var tvteamId) && Upcoming(tvteamId).Any()) return tvteamId;
-        if (defaultMatches.TryGetValue((channel.Name, channel.Group), out var defaultId) && Upcoming(defaultId).Any()) return defaultId;
-        return primary;
+        if (primary is not null && Upcoming(primary).Any()) return (primary, GuideSource.Main);
+        if (regionalMatches.TryGetValue((channel.Name, channel.Group), out var regionalId) && Upcoming(regionalId).Any()) return (regionalId, GuideSource.Regional);
+        if (bcuMatches.TryGetValue((channel.Name, channel.Group), out var bcuId) && Upcoming(bcuId).Any()) return (bcuId, GuideSource.Bcu);
+        if (iptvxMatches.TryGetValue((channel.Name, channel.Group), out var iptvxId) && Upcoming(iptvxId).Any()) return (iptvxId, GuideSource.Iptvx);
+        if (tvteamMatches.TryGetValue((channel.Name, channel.Group), out var tvteamId) && Upcoming(tvteamId).Any()) return (tvteamId, GuideSource.Tvteam);
+        if (defaultMatches.TryGetValue((channel.Name, channel.Group), out var defaultId) && Upcoming(defaultId).Any()) return (defaultId, GuideSource.Default);
+        return primary is null ? null : (primary, GuideSource.Main);
     }
 
     public bool HasRussianSchedule(string id)
@@ -317,6 +320,12 @@ public sealed class Epg
             ? list.Where(p => p.Start.ToLocalTime().Date == date.Date && channel.CanReplay(p, now)) : [];
 
     public IReadOnlyList<Programme> Schedule(string id) => programmes.TryGetValue(id, out var list) ? list : [];
+
+    public IReadOnlyList<Programme>? PlaylistSchedule(Channel channel, bool backup)
+    {
+        var matches = backup ? playlistBackupMatches : playlistMatches;
+        return matches.TryGetValue(channel, out var id) ? Schedule(id) : null;
+    }
 
     public IEnumerable<Programme> Upcoming(string id) =>
         Schedule(id).Where(p => p.Stop > DateTimeOffset.UtcNow).Take(30);

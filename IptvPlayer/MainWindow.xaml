@@ -144,8 +144,10 @@
         <MenuItem x:Name="AddEpgSource" Header="{local:UiText 'Добавить новый источник EPG…'}" Click="AddEpgSource_Click"/>
         <MenuItem x:Name="PlaylistEpgSources" Header="{local:UiText 'Управление EPG…'}" Click="PlaylistEpgSources_Click"/>
         <MenuItem x:Name="RefreshEpg" Header="{local:UiText 'Обновить EPG'}" Click="RefreshEpg_Click"/>
+        <MenuItem x:Name="EpgDiagnostics" Header="{local:UiText 'Диагностика EPG…'}" Click="EpgDiagnostics_Click"/>
        </MenuItem>
        <MenuItem x:Name="OpenPlayerSettings" Header="{local:UiText 'Настройки плеера…'}" Click="PlayerSettings_Click"/>
+       <MenuItem x:Name="SettingsBackupMenu" Header="{local:UiText 'Резервная копия настроек…'}" Click="SettingsBackup_Click"/>
        <MenuItem x:Name="PlaybackTimersMenu" Header="{local:UiText 'Таймеры…'}" Click="PlaybackTimers_Click"/>
        <MenuItem x:Name="RecentViews" Header="{local:UiText 'Недавно просмотренные…'}" Click="RecentViews_Click"/>
        <MenuItem x:Name="AboutPlayer" Header="{local:UiText 'О плеере…'}" Click="AboutPlayer_Click"/>
@@ -229,6 +231,7 @@
        <Slider x:Name="Volume" Width="80" Minimum="0" Maximum="100" Value="70" ValueChanged="Volume_Changed" VerticalAlignment="Center" AutomationProperties.Name="{local:UiText 'Громкость'}"/>
        <Button x:Name="FullscreenButton" Content="⛶" Click="Fullscreen_Click" Margin="12,0,0,0" FontSize="19" Padding="10,7" ToolTip="{local:UiText 'Полный экран (F11), выход — Esc'}" AutomationProperties.Name="{local:UiText 'Полный экран'}"/>
        <Button x:Name="RecordButton" Content="{local:UiText '● Запись'}" Click="Record_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Записать текущий эфир в TS'}"/>
+       <Button x:Name="TracksButton" Content="{local:UiText 'Дорожки'}" Click="Tracks_Click" Margin="8,0,0,0" Padding="12,9"/>
        <StackPanel x:Name="ArchiveSeekControls" Orientation="Horizontal" Visibility="Collapsed">
         <Button Content="{local:UiText '−30 с'}" Click="ArchiveBack_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Назад на 30 секунд'}" AutomationProperties.Name="{local:UiText 'Архив: назад на 30 секунд'}"/>
         <Button Content="{local:UiText '+30 с'}" Click="ArchiveForward_Click" Margin="8,0,0,0" Padding="12,9" ToolTip="{local:UiText 'Вперёд на 30 секунд'}" AutomationProperties.Name="{local:UiText 'Архив: вперёд на 30 секунд'}"/>
@@ -248,14 +251,18 @@
       <TextBlock Text="{local:UiText 'Время вашего компьютера'}" FontSize="11" Foreground="#8D96A3" Margin="0,5,0,0"/>
      </StackPanel>
      <StackPanel DockPanel.Dock="Top" Margin="16,0,16,10">
-      <StackPanel Orientation="Horizontal">
-       <Button x:Name="ArchiveToggle" Content="{local:UiText 'Архив'}" Click="ArchiveToggle_Click" Padding="12,7" ToolTip="{local:UiText 'Прошедшие передачи выбранного канала'}"/>
+      <WrapPanel x:Name="GuideActions">
+       <Button x:Name="ArchiveToggle" Content="{local:UiText 'Архив'}" Click="ArchiveToggle_Click"
+               Background="#A9DED7" Foreground="#102725" Padding="12,7"
+               ToolTip="{local:UiText 'Прошедшие передачи выбранного канала'}"/>
+       <Button x:Name="ProgrammeTimerButton" Content="{local:UiText 'Таймер передачи…'}" Click="ProgrammeTimer_Click"
+               Padding="12,7" Margin="8,0,0,0"/>
+       <TextBlock x:Name="ArchiveHint" Foreground="#A3AAB5" FontSize="11" VerticalAlignment="Center"
+                  Margin="8,0,0,0" Visibility="Collapsed"/>
        <Button x:Name="LiveButton" Content="{local:UiText 'В эфир'}" Click="Live_Click" Padding="12,7" Margin="8,0,0,0" Visibility="Collapsed"/>
-      </StackPanel>
+      </WrapPanel>
       <ComboBox x:Name="ArchiveDate" Visibility="Collapsed" SelectionChanged="ArchiveDate_Changed" DisplayMemberPath="Label" Foreground="#ECEEF2" Margin="0,8,0,0" AutomationProperties.Name="{local:UiText 'День архива'}"/>
       <Button x:Name="ReplayButton" Content="{local:UiText 'Смотреть передачу'}" Click="Replay_Click" Visibility="Collapsed" Padding="12,7" Margin="0,8,0,0"/>
-      <Button Content="{local:UiText 'Таймер передачи…'}" Click="ProgrammeTimer_Click" HorizontalAlignment="Left" Padding="12,7" Margin="0,8,0,0"/>
-      <TextBlock x:Name="ArchiveHint" Foreground="#A3AAB5" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
      </StackPanel>
      <TextBlock x:Name="GuideEmpty" DockPanel.Dock="Top" Margin="16,8" Foreground="#A3AAB5" TextWrapping="Wrap"/>
      <ListBox MouseDoubleClick="Archive_DoubleClick" PreviewKeyDown="Archive_KeyDown" x:Name="Guide" AutomationProperties.Name="{local:UiText 'Программа передач'}">

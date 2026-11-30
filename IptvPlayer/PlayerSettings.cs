@@ -11,6 +11,8 @@ public sealed record FavoriteChannel(string Name, string Group);
 public enum PlaylistEpgStatus { Unknown, Missing, Connected, Cached, Unavailable }
 public enum VideoClockCorner { TopRight, TopLeft, BottomRight, BottomLeft }
 public sealed record ArchiveBookmark(string StreamKey, DateTimeOffset Start, double Seconds);
+public sealed record TrackPreference(int Id, string Name);
+public sealed record ChannelTrackPreferences(TrackPreference? Audio, TrackPreference? Subtitles);
 public sealed record RecentView(string PlaylistId, string StreamKey, string ChannelName, string Group,
     string TvgId, DateTimeOffset? Start, DateTimeOffset? Stop, string? Title);
 public sealed record ProgrammeTimer(Guid Id, RecentView Programme, string? RecordingPath)
@@ -110,6 +112,7 @@ public sealed class SavedPlaylist : INotifyPropertyChanged
 
 public sealed class PlayerSettings
 {
+    internal PlayerSettings CopyForImport() => (PlayerSettings)MemberwiseClone();
     public const int MaxLiveBufferSeconds = 60;
     private int liveBufferSeconds = 5;
     public int LiveBufferSeconds
@@ -135,6 +138,8 @@ public sealed class PlayerSettings
     public List<ArchiveBookmark> ArchiveBookmarks { get; set; } = [];
     public List<RecentView> RecentViews { get; set; } = [];
     public List<ProgrammeTimer> ProgrammeTimers { get; set; } = [];
+    public Dictionary<string, ChannelTrackPreferences> TrackPreferences { get; set; } = [];
+    public ParentalControlSettings ParentalControl { get; set; } = new();
 
     public void RememberView(RecentView view)
     {
@@ -155,6 +160,10 @@ public sealed class PlayerSettings
         settings.ArchiveBookmarks ??= [];
         settings.RecentViews ??= [];
         settings.ProgrammeTimers ??= [];
+        settings.TrackPreferences ??= [];
+        settings.ParentalControl ??= new();
+        settings.ParentalControl.Groups ??= [];
+        settings.ParentalControl.Channels ??= [];
         // Migrate the previously configured playlist without exposing tokens in its name.
         if (settings.Playlists.Count == 0 && !string.IsNullOrWhiteSpace(settings.PlaylistPath))
             settings.Playlists.Add(new SavedPlaylist { Name = Ui.Text("Мой плейлист"), Source = settings.PlaylistPath });

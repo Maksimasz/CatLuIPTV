@@ -63,10 +63,11 @@ internal static class Program
             Check(((StackPanel)Named("ArchiveSeekControls")).Visibility == Visibility.Collapsed, "Return to live hides archive seeking");
             var sources = (Button)Named("SourcesButton");
             Call("Sources_Click", sources, new RoutedEventArgs());
-            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 6 &&
-                ReferenceEquals(Named("PlaybackTimersMenu"), sources.ContextMenu.Items[3]) &&
-                ReferenceEquals(Named("RecentViews"), sources.ContextMenu.Items[4]) &&
-                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[5]), "Settings menu includes timers, viewing history and About Player");
+            Check(sources.ContextMenu.IsOpen && sources.ContextMenu.Items.Count == 7 &&
+                ReferenceEquals(Named("SettingsBackupMenu"), sources.ContextMenu.Items[3]) &&
+                ReferenceEquals(Named("PlaybackTimersMenu"), sources.ContextMenu.Items[4]) &&
+                ReferenceEquals(Named("RecentViews"), sources.ContextMenu.Items[5]) &&
+                ReferenceEquals(Named("AboutPlayer"), sources.ContextMenu.Items[6]), "Settings menu includes backup and playback actions");
             Check(((Button)Named("AppUpdateLink")).Visibility == Visibility.Collapsed && Named("OpenPlayerSettings") is MenuItem,
                 "Player settings are accessible and the update link is hidden until a new release is found");
             var playlistMenu = (MenuItem)Named("PlaylistMenu");
@@ -76,9 +77,21 @@ internal static class Program
                 ReferenceEquals(Named("OpenPlayerSettings"), sources.ContextMenu.Items[2]), "Settings are grouped by purpose");
             Check(playlistMenu.Items.Cast<object>().SequenceEqual(new[]
                 { Named("OpenPlaylist"), Named("RefreshPlaylist"), Named("RefreshAllPlaylists"), Named("AutoRefreshPlaylists") }) &&
-                epgMenu.Items.Count == 3 && ReferenceEquals(Named("AddEpgSource"), epgMenu.Items[0]) &&
-                ReferenceEquals(Named("PlaylistEpgSources"), epgMenu.Items[1]) && ReferenceEquals(Named("RefreshEpg"), epgMenu.Items[2]),
+                epgMenu.Items.Count == 4 && ReferenceEquals(Named("AddEpgSource"), epgMenu.Items[0]) &&
+                ReferenceEquals(Named("PlaylistEpgSources"), epgMenu.Items[1]) && ReferenceEquals(Named("RefreshEpg"), epgMenu.Items[2]) &&
+                ReferenceEquals(Named("EpgDiagnostics"), epgMenu.Items[3]),
                 "Playlist and programme guide actions are in their own submenus");
+            Check(Named("TracksButton") is Button, "Playback controls offer audio and subtitle tracks");
+            var findTrack = typeof(MainWindow).GetMethod("FindTrack", BindingFlags.Static | BindingFlags.NonPublic)!;
+            static LibVLCSharp.Shared.Structures.TrackDescription Track(int id, string name) =>
+                (LibVLCSharp.Shared.Structures.TrackDescription)Activator.CreateInstance(
+                    typeof(LibVLCSharp.Shared.Structures.TrackDescription),
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [id, name], null)!;
+            var tracks = new[] { Track(10, "Russian"), Track(11, "English") };
+            Check(Equals(findTrack.Invoke(null, [tracks, new TrackPreference(10, "English")]), 11) &&
+                findTrack.Invoke(null, [tracks, new TrackPreference(10, "French")]) is null &&
+                Equals(findTrack.Invoke(null, [tracks, new TrackPreference(-1, "")]), -1),
+                "Track restoration tolerates changed IDs and does not select a different language");
             sources.ContextMenu.IsOpen = false;
             typeof(MainWindow).GetField("updatingEpg", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, true);
             Call("RefreshEpg_Click", null, new RoutedEventArgs());
@@ -88,6 +101,12 @@ internal static class Program
             typeof(MainWindow).GetField("updatingEpg", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false);
             var settings = Field<PlayerSettings>("settings");
             PlaylistChecks.Run(window);
+            var protectedChannel = new Channel { Name = "Locked", Group = "Adults", Stream = new Uri("https://example.invalid/locked") };
+            settings.ParentalControl = new ParentalControlSettings { Enabled = true, Groups = ["Adults"] };
+            var playProtected = typeof(MainWindow).GetMethod("PlayChannel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Check(Equals(playProtected.Invoke(window, [protectedChannel, null, 0d, false, false, false, null]), false) &&
+                Field<Channel?>("playingChannel") is null, "Automatic playback does not bypass parental controls");
+            settings.ParentalControl = new ParentalControlSettings();
             settings.ChannelName = "Last played";
             settings.ChannelGroup = "Saved group";
             var list = (ListBox)Named("Channels");
@@ -97,6 +116,13 @@ internal static class Program
             list.ItemsSource = new[] { new Channel { Name = "Archive channel", ArchiveDays = 7, Stream = new Uri("https://example.invalid/test") } };
             list.SelectedIndex = 0;
             Check(((Button)Named("ArchiveToggle")).IsEnabled, "Archive enabled for supported channel");
+            var guideActions = (WrapPanel)Named("GuideActions");
+            guideActions.Measure(new Size(318, 100));
+            guideActions.Arrange(new Rect(0, 0, 318, guideActions.DesiredSize.Height));
+            var archivePosition = ((Button)Named("ArchiveToggle")).TranslatePoint(new Point(0, 0), guideActions);
+            var timerPosition = ((Button)Named("ProgrammeTimerButton")).TranslatePoint(new Point(0, 0), guideActions);
+            Check(archivePosition.Y == timerPosition.Y && timerPosition.X > archivePosition.X,
+                "Archive and programme timer fit on one line at the guide panel width");
             Call("ArchiveToggle_Click", null, new RoutedEventArgs());
             Check(((ComboBox)Named("ArchiveDate")).Visibility == Visibility.Visible && ((ComboBox)Named("ArchiveDate")).Items.Count == 8, "Archive days fit existing guide");
             Call("ArchiveToggle_Click", null, new RoutedEventArgs());

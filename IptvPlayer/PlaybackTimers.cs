@@ -33,6 +33,11 @@ public partial class MainWindow
             return;
         }
         var now = DateTimeOffset.UtcNow;
+        if (IsParentalBlocked(channel))
+        {
+            Status.Text = Ui.Text("Таймер недоступен для защищённого канала.");
+            return;
+        }
         if (programme.Stop <= now)
         {
             Status.Text = Ui.Text("Эта передача уже закончилась.");
@@ -145,6 +150,11 @@ public partial class MainWindow
                 FinishProgrammeTimer(timer, Ui.Text("Канал для таймера больше не найден."));
                 return;
             }
+            if (IsParentalBlocked(item.Channel))
+            {
+                FinishProgrammeTimer(timer, Ui.Text("Таймер недоступен для защищённого канала."));
+                return;
+            }
             if (timer.RecordingPath is { } path)
             {
                 if (vlc is null) throw new InvalidOperationException();
@@ -159,7 +169,7 @@ public partial class MainWindow
                 RefreshTimerList();
                 return;
             }
-            var ok = await ActivateSavedChannel(item.Playlist, item.Data, item.Channel) && PlayChannel(item.Channel);
+            var ok = await ActivateSavedChannel(item.Playlist, item.Data, item.Channel) && PlayChannel(item.Channel, allowPinPrompt: false);
             FinishProgrammeTimer(timer, ok ? Ui.Format($"Переключено по таймеру: {item.Channel.Name}.") : Ui.Text("Не удалось переключить канал."));
         }
         catch
